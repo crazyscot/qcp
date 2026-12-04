@@ -6,6 +6,13 @@
 # Tools you may need to install:
 #   cargo install --locked cargo-machete cargo-shear dprint typos-cli@1.39.0
 
+# Detect whether we're running in a terminal or not.
+# git-gui makes a mess (mojibake) of ANSI colour codes and UTF-8 output.
+if [[ ! -t 1 ]]; then
+    export NO_COLOR=1
+    exec > >(iconv -f UTF-8 -t ASCII//TRANSLIT)
+fi
+
 typos
 cargo fmt --all --check
 dprint check
