@@ -76,7 +76,7 @@ strum_macros = { workspace = true }
 tabled = { workspace = true, features = ["std"] }
 termsize = { workspace = true }
 thiserror = { workspace = true }
-time = { version = "0.3.55", features = ["local-offset", "macros"] }
+time = { workspace = true, features = ["local-offset", "macros"] }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "local-time", "std", "time"] }
@@ -101,7 +101,8 @@ rusty-fork = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio-test = { workspace = true }
-x509-certificate = { workspace = true }
+x509-cert = { workspace = true }
+x509-parser = { workspace = true }
 
 [lints.rust]
 dead_code = "warn"
@@ -227,11 +228,17 @@ maintainer-scripts = "debian"
 depends = "$auto,debconf"
 
 [package.metadata.cargo-machete]
-ignored = ["cfg_aliases"] # used by build.rs
+ignored = [
+  "cfg_aliases", # used by build.rs
+  "x509-cert", # used by tests
+]
 
 [package.metadata.cargo-shear]
 ignored-paths = [
   "src/doc/performance.rs",
   "src/doc/troubleshooting.rs",
   "src/os/osx.rs",
+]
+ignored = [
+  "x509-cert", # used by tests
 ]
