@@ -35,10 +35,10 @@ jobs:
             update_rust: true
 
           - target: x86_64-apple-darwin
-            host: macos-14
+            host: macos-15
             archive_fragment: osx-x86_64
           - target: aarch64-apple-darwin
-            host: macos-14
+            host: macos-15
             archive_fragment: osx-aarch64
 
           # freebsd cross-builds as of 31 Mar 2025 but is untested.

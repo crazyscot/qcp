@@ -32,10 +32,10 @@ jobs:
 
           # Not currently tested (too similar to aarch64)
           #- target: x86_64-apple-darwin
-          #  host: macos-14
+          #  host: macos-15
 
           - target: aarch64-apple-darwin
-            host: macos-14
+            host: macos-15
             cache: true
 
           # freebsd cross-builds as of 31 Mar 2025 but is untested.
