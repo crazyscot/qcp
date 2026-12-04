@@ -28,7 +28,7 @@ quinn-log = ["quinn/log"]
 ## Extremely high bandwidth environments may wish to experiment with this for performance.
 secure-alloc = ["mimalloc/secure"]
 ## Builds test helpers. This is intended only for use by qcp-unsafe-tests.
-unstable-test-helpers = []
+unstable-test-helpers = ["dep:either"]
 
 [dependencies]
 anstyle = { workspace = true }
@@ -43,7 +43,7 @@ derive_more = { workspace = true, features = ["constructor", "debug", "display",
 dirs = { workspace = true }
 document-features = { workspace = true }
 dtype_variant = { workspace = true }
-either = { workspace = true }
+either = { workspace = true, optional = true }
 engineering-repr = { workspace = true, features = ["serde"] }
 enumscribe = { workspace = true }
 figment = { workspace = true, features = ["env"] }
@@ -90,6 +90,7 @@ file-mode = { workspace = true }
 assertables = { workspace = true }
 clap-markdown = { workspace = true }
 clap_mangen = { workspace = true }
+either = { workspace = true }
 jzon = { workspace = true }
 littertray = { workspace = true, features = ["async"] }
 mockall = { workspace = true }
