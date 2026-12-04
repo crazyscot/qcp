@@ -5,6 +5,7 @@ use cfg_aliases::cfg_aliases;
 fn main() {
     process_version_string();
     cfg_aliases! {
+        // Curveball: Do not define an alias 'windows', that is done internally by cargo.
         linux: { target_os = "linux" },
         bsdish: { any(
             target_os = "netbsd",
