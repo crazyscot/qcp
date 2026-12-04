@@ -8,7 +8,6 @@ use std::{
 
 use rustls_pki_types::CertificateDer;
 use tokio::time::timeout;
-use x509_certificate::EcdsaCurve;
 
 use qcp::{
     Configuration,
@@ -151,21 +150,33 @@ async fn test_x509_ok() {
 /// This simulates a Man-in-the-Middle attack in either direction,
 /// or an unauthorised client trying to connect to the QCP server endpoint.
 fn replace_certificate(der: &CertificateDer<'static>) -> Vec<u8> {
-    use x509_certificate::{KeyAlgorithm, X509Certificate, X509CertificateBuilder};
+    use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
     // It's a self signed cert, we don't need to worry about chains.
-    let parsed = X509Certificate::from_der(der).unwrap();
+    let parsed = x509_parser::parse_x509_certificate(der).unwrap().1;
     //eprintln!("PARSED: {parsed:#?}");
 
-    let mut builder = X509CertificateBuilder::default();
-    let _ = builder
+    // Replaces KeyAlgorithm::Ecdsa(EcdsaCurve::Secp256r1)
+    let key_pair = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+    // Replaces X509CertificateBuilder
+    let subject_cn = parsed
         .subject()
-        .append_common_name_utf8_string(&parsed.subject_common_name().unwrap());
-    let (newcert, _keypair) = builder
-        .create_with_random_keypair(KeyAlgorithm::Ecdsa(EcdsaCurve::Secp256r1))
+        .iter_common_name()
+        .next()
+        .and_then(|cn| cn.as_str().ok())
+        .map(std::borrow::ToOwned::to_owned)
         .unwrap();
+    let mut params = CertificateParams::new(&[subject_cn]).unwrap();
+    let mut dn = DistinguishedName::new();
+    dn.push(DnType::CommonName, "Example");
+    params.distinguished_name = dn;
 
-    //eprintln!("NEWCERT: {newcert:#?}");
-    newcert.encode_der().unwrap()
+    // Replaces builder.create_with_key_pair(...) -> X509Certificate
+    let cert = params.self_signed(&key_pair).unwrap();
+    //let pem = cert.pem();
+    let der = cert.der();
+
+    // eprintln!("NEWCERT: {cert:#?}");
+    der.to_vec()
 }
 
 #[cfg_attr(
