@@ -17,7 +17,7 @@ use crate::{
     session::{self, CommandStats, RequestResult, factory::TransferPhase},
     util::{
         self, Credentials, lookup_host_by_family,
-        path::add_pathsep_if_needed,
+        path::{add_pathsep_if_needed, check_untrusted_path},
         process::ProcessWrapper,
         stats::format_rate,
         time::{Stopwatch, StopwatchChain},
@@ -863,8 +863,9 @@ impl Client {
                     "logic error: pre-transfer request did not return List response data"
                 );
             };
+            new_jobs.reserve(contents.entries.len());
             for item in contents.entries {
-                new_jobs.push(new_recursive_copy_job(job, item, include_remote_dir_name));
+                new_jobs.push(new_recursive_copy_job(job, item, include_remote_dir_name)?);
             }
         }
         Ok(new_jobs)
@@ -1059,13 +1060,19 @@ fn new_recursive_copy_job(
     job: &CopyJobSpec,
     item: crate::protocol::session::ListEntry,
     include_remote_dir_name: bool,
-) -> CopyJobSpec {
+) -> Result<CopyJobSpec> {
     let mut destfile = job.destination.filename.clone();
+    // List returns a generic list of files, which may be an absolute path.
+    // Strip the leading path components.
     let leaf = item
         .name
         .strip_prefix(&job.source.filename)
         .unwrap_or(&item.name)
         .trim_start_matches(MAIN_SEPARATOR);
+    // GHSA-4fm8-w3px-6v45:
+    // Prevent directory traversal attacks and other weird stuff happening in case the remote is compromised.
+    check_untrusted_path(leaf)?;
+
     trace!("dest {destfile}");
     if include_remote_dir_name {
         let remote_dir_name = std::path::Path::new(&job.source.filename)
@@ -1075,7 +1082,6 @@ fn new_recursive_copy_job(
         if !remote_dir_name.is_empty() {
             add_pathsep_if_needed(&mut destfile, true);
             destfile.push_str(remote_dir_name);
-            trace! {"1smkdir: {destfile}"};
         }
     }
     if !leaf.is_empty() {
@@ -1087,7 +1093,7 @@ fn new_recursive_copy_job(
         name = item.name
     );
     #[allow(clippy::cast_possible_truncation)]
-    CopyJobSpec {
+    Ok(CopyJobSpec {
         user_at_host: job.user_at_host.clone(),
         source: FileSpec {
             user_at_host: job.source.user_at_host.clone(),
@@ -1104,7 +1110,7 @@ fn new_recursive_copy_job(
             .attributes
             .find_tag(MetadataAttr::ModeBits)
             .map(|i| i.coerce_unsigned() as u32),
-    }
+    })
 }
 
 fn longest_filename(jobs: &[CopyJobSpec]) -> usize {
