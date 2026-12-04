@@ -26,7 +26,7 @@ pub(crate) fn changelog(mut args: Arguments) -> Result<()> {
         .join("debian")
         .join("changelog");
     let mut outfile = File::create(outpath)?;
-    let date = chrono::Utc::now().to_rfc2822();
+    let date = jiff::fmt::rfc2822::to_string(&jiff::ZonedDateTime::now())?;
     write!(
         outfile,
         r"{package} ({version}) {DISTRO}; urgency=medium
