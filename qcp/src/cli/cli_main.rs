@@ -70,6 +70,7 @@ where
     let config_manager = Manager::try_from(&*args)?;
     setup_colours(&config_manager, args.mode_)?;
 
+    // CAUTION: handle_mode spawns the tokio runtime, this is the point where we go multithreaded
     handle_mode(args, config_manager)
 }
 

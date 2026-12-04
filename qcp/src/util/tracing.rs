@@ -10,11 +10,12 @@ use std::{
 
 use anyhow::Context;
 use indicatif::MultiProgress;
+use time::{format_description::StaticFormatDescription, macros::format_description};
 use tracing_subscriber::{
     EnvFilter,
     fmt::{
         MakeWriter,
-        time::{ChronoLocal, ChronoUtc},
+        time::{LocalTime, UtcTime},
     },
     prelude::*,
 };
@@ -23,9 +24,12 @@ use crate::cli::styles::maybe_strip_color;
 
 static TRACING_INITIALIZED: AtomicBool = AtomicBool::new(false);
 
-const FRIENDLY_FORMAT_LOCAL: &str = "%Y-%m-%d %H:%M:%SL";
-const FRIENDLY_FORMAT_UTC: &str = "%Y-%m-%d %H:%M:%SZ";
-const FRIENDLY_FORMAT_UTC_US: &str = "%Y-%m-%d %H:%M:%S%.6fZ";
+const FRIENDLY_FORMAT_LOCAL: StaticFormatDescription =
+    format_description!("[year]-[month]-[day] [hour]:[minute]:[second]L");
+const FRIENDLY_FORMAT_UTC: StaticFormatDescription =
+    format_description!("[year]-[month]-[day] [hour]:[minute]:[second]Z");
+const FRIENDLY_FORMAT_UTC_US: StaticFormatDescription =
+    format_description!("[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:6]Z");
 
 /// Environment variable that controls what gets logged to stderr
 const STANDARD_ENV_VAR: &str = "RUST_LOG";
@@ -124,22 +128,22 @@ where
     // there's a bit of duplication here:
     match time_format {
         TimeFormat::Local => layer
-            .with_timer(ChronoLocal::new(FRIENDLY_FORMAT_LOCAL.into()))
+            .with_timer(LocalTime::new(FRIENDLY_FORMAT_LOCAL))
             .with_writer(writer)
             .with_filter(filter)
             .boxed(),
         TimeFormat::Utc => layer
-            .with_timer(ChronoUtc::new(FRIENDLY_FORMAT_UTC.into()))
+            .with_timer(UtcTime::new(FRIENDLY_FORMAT_UTC))
             .with_writer(writer)
             .with_filter(filter)
             .boxed(),
         TimeFormat::UtcMicro => layer
-            .with_timer(ChronoUtc::new(FRIENDLY_FORMAT_UTC_US.into()))
+            .with_timer(UtcTime::new(FRIENDLY_FORMAT_UTC_US))
             .with_writer(writer)
             .with_filter(filter)
             .boxed(),
         TimeFormat::Rfc3339 => layer
-            .with_timer(ChronoLocal::rfc_3339())
+            .with_timer(LocalTime::rfc_3339())
             .with_writer(writer)
             .with_filter(filter)
             .boxed(),
