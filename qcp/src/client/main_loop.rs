@@ -1071,7 +1071,7 @@ fn new_recursive_copy_job(
         .trim_start_matches(MAIN_SEPARATOR);
     // GHSA-4fm8-w3px-6v45:
     // Prevent directory traversal attacks and other weird stuff happening in case the remote is compromised.
-    check_untrusted_path(leaf)?;
+    check_untrusted_path(leaf, false)?;
 
     trace!("dest {destfile}");
     if include_remote_dir_name {

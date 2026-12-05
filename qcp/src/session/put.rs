@@ -22,6 +22,7 @@ use crate::session::{RequestResult, error_and_return, handler::CommandHandler};
 
 // Extension trait for TokioFile!
 use crate::util::FileExt as _;
+use crate::util::path::check_untrusted_path;
 
 pub(crate) struct PutHandler;
 
@@ -139,12 +140,26 @@ impl CommandHandler for PutHandler {
 
         // Initial checks. Is the destination valid, do we need to append the filename (from the `FileHeader`) to the destination path?
         // This is moderately tricky. It might validly be empty, a directory, a file, it might be a nonexistent file in an extant directory.
+        // We must also ensure that the path does not contain any disallowed components or patterns.
         let mut path = PathBuf::from(destination);
+        // In the case of a recursive PUT, destination originates from the remote. Check it now.
+        // We allow absolute paths, leaving it to the host OS permissions to enforce access control.
+        if let Err(e) = check_untrusted_path(&path, true) {
+            tracing::warn!("Refusing destination path: {e}");
+            error_and_return!(stream, Status::FilenameRefused);
+        }
+
         let append_filename = check_dest_path(&path, destination);
 
         let header = FileHeader::from_reader_async_framed(&mut stream.recv).await?;
         trace!("{header:?}");
         let header = FileHeaderV2::from(header);
+
+        // header.filename originates from the remote, so it must be checked too.
+        if let Err(e) = check_untrusted_path(&header.filename, true) {
+            tracing::warn!("Refusing destination path: {e}");
+            error_and_return!(stream, Status::FilenameRefused);
+        }
 
         debug!("PUT {} -> {destination}", &header.filename);
         if append_filename {

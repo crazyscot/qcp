@@ -47,8 +47,10 @@ pub(crate) fn add_pathsep_if_needed(path: &mut String, local: bool) {
 
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum Error {
-    #[error("invalid path component {reason}:  {component}")]
+    #[error("invalid path component: {reason}:  {component}")]
     InvalidComponent { reason: String, component: String },
+    #[error("invalid path: {reason}:  {path}")]
+    InvalidPath { reason: String, path: String },
 }
 
 /// Security check paths received from the remote.
@@ -57,7 +59,10 @@ pub(crate) enum Error {
 /// that could lead to security vulnerabilities, such as directory traversal attacks.
 ///
 /// This is the logic required to fix GHSA-4fm8-w3px-6v45 fix (similar to CVE-2019-6111)
-pub(crate) fn check_untrusted_path<T: AsRef<Path>>(path: T) -> Result<(), Error> {
+pub(crate) fn check_untrusted_path<T: AsRef<Path>>(
+    path: T,
+    allow_abs_path: bool,
+) -> Result<(), Error> {
     for comp in path.as_ref().components() {
         match comp {
             Component::Normal(comp) => {
@@ -71,6 +76,14 @@ pub(crate) fn check_untrusted_path<T: AsRef<Path>>(path: T) -> Result<(), Error>
                     return Err(Error::InvalidComponent {
                         reason: String::from("Windows reserved device name not allowed"),
                         component: comp.to_string_lossy().to_string(),
+                    });
+                }
+            }
+            Component::RootDir => {
+                if !allow_abs_path {
+                    return Err(Error::InvalidPath {
+                        reason: String::from("Absolute paths are not allowed in this context"),
+                        path: path.as_ref().to_string_lossy().to_string(),
                     });
                 }
             }
@@ -165,37 +178,38 @@ mod tests {
 
     #[test]
     fn test_check_remote_path() {
-        assert!(check_untrusted_path("valid/path").is_ok());
+        assert!(check_untrusted_path("valid/path", false).is_ok());
     }
     #[test]
     fn test_leading_dot_invalid() {
         assert!(matches!(
-            check_untrusted_path("./a/b/./c"),
+            check_untrusted_path("./a/b/./c", false),
             Err(Error::InvalidComponent { .. })
         ));
     }
     #[test]
     fn test_dotdot_invalid() {
         assert!(matches!(
-            check_untrusted_path("a/b/../c"),
+            check_untrusted_path("a/b/../c", false),
             Err(Error::InvalidComponent { .. })
         ));
     }
     #[test]
     fn test_root_invalid() {
         assert!(matches!(
-            check_untrusted_path("/a/b/c"),
-            Err(Error::InvalidComponent { .. })
+            check_untrusted_path("/a/b/c", false),
+            Err(Error::InvalidPath { .. })
         ));
+        assert!(matches!(check_untrusted_path("/a/b/c", true), Ok(())));
     }
     #[test]
     #[cfg(windows)]
     fn test_drive_prefix_invalid() {
-        let t = check_untrusted_path("C:/a/b/c");
+        let t = check_untrusted_path("C:/a/b/c", false);
         println!("{t:?}");
 
         assert!(matches!(
-            check_remote_path("C:\\a/b/c"),
+            check_untrusted_path("C:\\a/b/c", false),
             Err(Error::InvalidComponent { .. })
         ));
     }
@@ -218,7 +232,7 @@ mod tests {
                 assert!(is_windows_reserved_device_name(test.as_bytes()));
                 #[cfg(windows)]
                 assert!(matches!(
-                    check_remote_path(&test),
+                    check_untrusted_path(&test, false),
                     Err(Error::InvalidComponent { .. })
                 ));
             }
@@ -233,7 +247,7 @@ mod tests {
             assert!(contains_windows_forbidden_chars(test.as_bytes()));
             #[cfg(windows)]
             assert!(matches!(
-                check_remote_path(&test),
+                check_untrusted_path(&test, false),
                 Err(Error::InvalidComponent { .. })
             ));
         }

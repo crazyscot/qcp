@@ -237,6 +237,8 @@ pub enum Status {
     /// This status is only sent in response to a command that included the
     /// [`CommandParam::SkipIfSameSize`] option.
     Skipped = 11,
+    /// The remote refused the filename, possibly due to invalid characters or disallowed components.
+    FilenameRefused = 12,
 }
 
 impl From<Status> for Uint {
