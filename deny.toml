@@ -30,6 +30,18 @@ targets = [
   # particular target. target_features are currently not validated against
   # the actual valid features supported by the target architecture.
   # { triple = "wasm32-unknown-unknown", features = ["atomics"] },
+  "x86_64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-gnu",
+  # An empty targets list means all possible target combinations (`--target all`).
+  # However, as of Dec 2026, this includes the wasm targets, which cause an
+  # unconditional dependency from quinn-proto to ring, which conflict with
+  # banning ring.
+  # I don't think there is a use case for building qcp on a wasm target, but it's
+  # not currently possible to tell cargo-deny "everything _except_ ...".
 ]
 # When creating the dependency graph used as the source of truth when checks are
 # executed, this field can be used to prune crates from the graph, removing them
@@ -179,6 +191,8 @@ deny = [
   # Wrapper crates can optionally be specified to allow the crate when it
   # is a direct dependency of the otherwise banned crate
   # { crate = "ansi_term@0.11.0", wrappers = ["this-crate-directly-depends-on-ansi_term"] },
+
+  "ring", # No post-quantum support
 ]
 
 # List of features to allow/deny

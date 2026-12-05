@@ -9,6 +9,7 @@ pub(crate) use rcgen::PKCS_ECDSA_P384_SHA384;
 use rcgen::{
     CertificateParams, CertifiedKey as RcgenCertifiedKey, KeyPair as RcgenKeyPair, PublicKeyData,
 };
+use rustls::crypto::aws_lc_rs as provider;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use crate::protocol::{
@@ -70,8 +71,7 @@ impl Credentials {
         let kp_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
             self.keypair.signing_key.serialized_der(),
         ));
-        let signing_key: Arc<dyn RustlsSigningKey> =
-            rustls::crypto::ring::sign::any_supported_type(&kp_der)?;
+        let signing_key: Arc<dyn RustlsSigningKey> = provider::sign::any_supported_type(&kp_der)?;
 
         Ok(RustlsCertifiedKey::new(vec![public_key_cert], signing_key))
     }

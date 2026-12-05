@@ -62,10 +62,10 @@ mimalloc = { workspace = true }
 num-format = { workspace = true }
 num-traits = { workspace = true }
 paste = { workspace = true }
-quinn = { workspace = true, features = ["runtime-tokio", "rustls", "ring"] }
+quinn = { workspace = true, features = ["runtime-tokio"] }
 rcgen = { workspace = true }
 rustix = { workspace = true, features = ["net", "fs", "process"] }
-rustls = { workspace = true, features = ["ring"] }
+rustls = { workspace = true }
 rustls-pki-types = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_bare = { workspace = true }
