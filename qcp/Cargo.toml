@@ -8,7 +8,7 @@ keywords = ["networking", "file-transfer", "quic"]
 license = "AGPL-3.0-or-later"
 readme = "../README.md"
 repository = "https://github.com/crazyscot/qcp/"
-rust-version = "1.88.0"
+rust-version = "1.89.0"
 description = "Secure remote file copy utility which uses the QUIC protocol over UDP"
 
 [[bin]]

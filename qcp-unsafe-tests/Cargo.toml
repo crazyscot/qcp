@@ -4,7 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 license = "MIT" # Note this license applies only to qcp-unsafe-tests, not to qcp itself.
 publish = false
-rust-version = "1.88.0"
+rust-version = "1.89.0"
 
 [dev-dependencies]
 qcp = { workspace = true, features = ["unstable-test-helpers"] }
@@ -19,8 +19,6 @@ rusty-fork = { workspace = true }
 static_str_ops = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
-# temporary: uuid forced for qcp-unsafe-tests while we stick to MSRV 1.88
-uuid = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }
@@ -29,9 +27,5 @@ libc = { workspace = true }
 unexpected_cfgs = { level = "allow", check-cfg = ['cfg(coverage_nightly)'] }
 
 [package.metadata.cargo-machete]
-# temporary, while pinned
-ignored = ["uuid"]
 
 [package.metadata.cargo-shear]
-# temporary, while pinned
-ignored = ["uuid"]

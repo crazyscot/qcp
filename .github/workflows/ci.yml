@@ -82,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false # useful for testing
       matrix:
-        rust-version: [1.88.0] # MSRV
+        rust-version: [1.89.0] # MSRV
         include:
           - rust-version: nightly
     # Nightly builds sometimes break things, so don't treat that as fatal
