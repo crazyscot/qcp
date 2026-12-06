@@ -30,10 +30,12 @@ impl Credentials {
             .into_string()
             .unwrap_or("unknown.host.invalid".to_string());
         tracing::trace!("Creating certificate with hostname {hostname}");
-        Ok(Self {
-            keypair: rcgen::generate_simple_self_signed([hostname.clone()])?,
-            hostname,
-        })
+        let keypair = rcgen::generate_simple_self_signed([hostname.clone()])?;
+        tracing::debug!(
+            "Generated ephemeral local signing key with algorithm {:?}",
+            keypair.signing_key.algorithm()
+        );
+        Ok(Self { keypair, hostname })
     }
     /// Extracts the certificate in DER format
     #[must_use]
