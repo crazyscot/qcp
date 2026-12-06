@@ -3,7 +3,7 @@
 
 use crate::{
     FileSpec,
-    cli::{CliArgs, styles::use_colours},
+    cli::CliArgs,
     client::progress::SPINNER_TEMPLATE,
     config::{Configuration, Configuration_Optional, Manager},
     control::{ControlChannel, create, create_endpoint},
@@ -16,7 +16,7 @@ use crate::{
     },
     session::{self, CommandStats, RequestResult, factory::TransferPhase},
     util::{
-        self, Credentials, lookup_host_by_family,
+        Credentials, lookup_host_by_family,
         path::{add_pathsep_if_needed, check_untrusted_path},
         process::ProcessWrapper,
         stats::format_rate,
@@ -180,14 +180,6 @@ impl Client {
             .manager
             .get::<Configuration_Optional>()
             .unwrap_or_default();
-
-        util::setup_tracing(
-            util::trace_level(&self.args.client_params),
-            util::ConsoleTraceType::Indicatif(self.display.clone()),
-            self.args.log_file.as_ref(),
-            working_config.time_format.unwrap_or_default(),
-            use_colours(),
-        )?; // to provoke error: set RUST_LOG=.
 
         let default_config = Configuration::system_default();
 

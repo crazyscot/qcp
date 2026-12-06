@@ -5,10 +5,11 @@ use std::process::ExitCode;
 use std::{ffi::OsString, io::Write as _};
 
 use super::args::{CliArgs, MainMode};
+use crate::util;
 use crate::{
     cli::styles::{configure_colours, error, reset, use_colours},
     client::MAX_UPDATE_FPS,
-    config::{Configuration, Manager},
+    config::{Configuration, Configuration_Optional, Manager},
     os::{self, AbstractPlatform as _},
 };
 
@@ -206,6 +207,18 @@ async fn run_client(config_manager: Manager, args: Box<CliArgs>) -> Result<bool>
         temp_mgr.apply_system_default();
         temp_mgr.validate_configuration()?;
     }
+
+    // Set up tracing
+    util::setup_tracing(
+        util::trace_level(&args.client_params),
+        util::ConsoleTraceType::Indicatif(progress.clone()),
+        args.log_file.as_ref(),
+        config_manager
+            .get::<Configuration_Optional>()?
+            .time_format
+            .unwrap_or_default(),
+        use_colours(),
+    )?; // to provoke error: set RUST_LOG=.
 
     // this mode may return false
     crate::client_main(config_manager, progress, args).await
