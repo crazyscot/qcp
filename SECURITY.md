@@ -4,16 +4,15 @@
 
 This project is currently in an experimental phase, signified by major version number `0`.
 
-| Versions | Supported                     |
-| :------: | ----------------------------- |
-|  0.9.x   | :white_check_mark: Active     |
-|  0.8.x   | Sunset (important fixes only) |
-|  < 0.8   | :x: No longer maintained      |
+| Versions | Supported                 |
+| :------: | ------------------------- |
+|  0.9.x   | :white_check_mark: Active |
+|  < 0.9   | :x: No longer maintained  |
 
 ## Reporting a Vulnerability
 
 Please do not report security vulnerabilities publicly.
-Email is preferred, to [qcp@crazyscot.com](mailto:qcp@crazyscot.com).
+Email is preferred, to [qcp@crazyscot.com](mailto:qcp@crazyscot.com), or via the GitHub security advisory process.
 
 PGP/GPG encryption to this mailbox is accepted, using keys with fingerprint [002254bb](.misc/002254bb.pgp) or [91650912](.misc/91650912.pgp). These keys should be cross-checkable via keyoxide.org, keys.openpgp.org, keyserver.ubuntu.com and possibly other servers.
 

@@ -14,6 +14,8 @@ high-performance remote file copy utility for long-distance internet connections
 
 ### News
 
+**Security advisory in versions 0.8.0 through 0.9.1:** Users are recommended to update to version 0.9.2. See [GHSA-4fm8-w3px-6v45](https://github.com/crazyscot/qcp/security/advisories/GHSA-4fm8-w3px-6v45) for details.
+
 - **0.9**
   - Configurable parallel transfer degree (`-j`)
   - Faster recursive remote directory creation for deep trees
