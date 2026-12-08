@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2](https://github.com/crazyscot/qcp/compare/v0.9.1...v0.9.2)
+
+### 🛡️ Security
+
+- Check filenames received in Put commands for disallowed components - ([2d3a221](https://github.com/crazyscot/qcp/commit/2d3a221874838729166dc789fc9481d338635b53))
+- Disallow forbidden characters in remote filenames - ([008ddbc](https://github.com/crazyscot/qcp/commit/008ddbc86c624b4f2cc6f50cf2fb009153643085))
+- Prevent path traversal attacks by a compromised remote (GHSA-4fm8-w3px-6v45) - ([1368610](https://github.com/crazyscot/qcp/commit/13686102c82b11f2ac5412924046c4391428e62e))
+
+### ⚙️ Miscellaneous Tasks
+
+- Replace x509_certificate (used in tests) - ([7ceb69a](https://github.com/crazyscot/qcp/commit/7ceb69ab09e434f5bdd7cf106a838b051739e2d5))
+- Use time for logging timestamps instead of chrono - ([2095636](https://github.com/crazyscot/qcp/commit/2095636336a6a463be4fcb6ff8d56414e6cf913d))
+
+
 ## [0.9.1](https://github.com/crazyscot/qcp/compare/v0.9.0...v0.9.1)
 
 ### 🛡️ Security
