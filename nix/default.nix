@@ -10,7 +10,7 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "qcp";
-  version = "0.9.1";
+  version = "0.9.2";
 
   # Tags required to fix the binary version
   GITHUB_REF_TYPE = "tag";
@@ -20,10 +20,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
     owner = "crazyscot";
     repo = "qcp";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-cbfC7tmEtBxE4d48JNItNj/bZijcgkbE+CTAdFzjdKA=";
+    hash = "sha256-ikcCBeyuhJgTXgiIdRNzP9e32oVsoLYc5k/YXe+hKec=";
   };
 
-  cargoHash = "sha256-sUX3XwPGdSCOvu1Szv2SMSp6jERS/d0E3mm2MTeNofU=";
+  cargoHash = "sha256-EV/7dAeaXYSQSf+r2G5Y7EXTC9dtNwhKXbSyc98cvAw=";
 
   nativeBuildInputs = [ installShellFiles ];
 
