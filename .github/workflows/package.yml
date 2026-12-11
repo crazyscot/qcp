@@ -80,7 +80,7 @@ jobs:
         with:
           target: ${{ matrix.target }}
       - name: Additional rust tools for packaging
-        uses: taiki-e/install-action@ace6ebe54a6a0c86dfb5f7764b17f793b6925bc3 # v2.82.3
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         # this action is used in multiple places
         with:
           tool: cargo-cyclonedx@0.5.9${{ env.Q_BUILD_DEB == '1' && ',cargo-deb@3.7.0' || ''}}
