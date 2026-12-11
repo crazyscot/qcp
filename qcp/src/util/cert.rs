@@ -5,7 +5,10 @@ use std::{borrow::Borrow, sync::Arc};
 
 use anyhow::Result;
 use quinn::rustls::sign::{CertifiedKey as RustlsCertifiedKey, SigningKey as RustlsSigningKey};
-use rcgen::{CertifiedKey as RcgenCertifiedKey, KeyPair as RcgenKeyPair, PublicKeyData};
+pub(crate) use rcgen::PKCS_ECDSA_P384_SHA384;
+use rcgen::{
+    CertificateParams, CertifiedKey as RcgenCertifiedKey, KeyPair as RcgenKeyPair, PublicKeyData,
+};
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use crate::protocol::{
@@ -24,13 +27,22 @@ pub struct Credentials {
 }
 
 impl Credentials {
-    /// Generates a self-certified keypair
+    /// The default signature algorithm to use for TLS credentials, currently [`PKCS_ECDSA_P384_SHA384`](rcgen::PKCS_ECDSA_P384_SHA384)
+    pub const DEFAULT_ALGORITHM: &'static rcgen::SignatureAlgorithm = &PKCS_ECDSA_P384_SHA384;
+
+    /// Generates a new set of TLS credentials using the default signature algorithm ([`DEFAULT_ALGORITHM`](Credentials::DEFAULT_ALGORITHM))
     pub fn generate() -> Result<Self> {
+        Self::generate_with(Self::DEFAULT_ALGORITHM)
+    }
+    /// Generates a new set of TLS credentials using the specified signature algorithm.
+    pub fn generate_with(algorithm: &'static rcgen::SignatureAlgorithm) -> Result<Self> {
         let hostname = gethostname::gethostname()
             .into_string()
             .unwrap_or("unknown.host.invalid".to_string());
-        tracing::trace!("Creating certificate with hostname {hostname}");
-        let keypair = rcgen::generate_simple_self_signed([hostname.clone()])?;
+        tracing::trace!("Creating certificate for hostname {hostname}");
+        let signing_key = RcgenKeyPair::generate_for(algorithm)?;
+        let cert = CertificateParams::new([hostname.clone()])?.self_signed(&signing_key)?;
+        let keypair = RcgenCertifiedKey { cert, signing_key };
         tracing::debug!(
             "Generated ephemeral local signing key with algorithm {:?}",
             keypair.signing_key.algorithm()
