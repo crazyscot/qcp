@@ -136,6 +136,8 @@ jobs:
   test:
     uses: ./.github/workflows/test.yml
     needs: [checks, cargo-deny]
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   package:
     uses: ./.github/workflows/package.yml

@@ -4,6 +4,9 @@ permissions: {}
 
 on:
   workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
   workflow_dispatch:
 
 env:
@@ -119,5 +122,4 @@ jobs:
           #files: lcov.info # not needed, it autodetects
           #verbose: true # not needed
           name: lcov
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+          token: ${{ secrets.CODECOV_TOKEN }}
