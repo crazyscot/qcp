@@ -97,7 +97,7 @@ jobs:
         with:
           toolchain: ${{ matrix.rust-version }}
           components: clippy
-      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         # this action is used in multiple places
         # Cache won't help as much on nightly builds... but there's still value in running it multiple times in one day.
         with:
@@ -126,7 +126,7 @@ jobs:
         with:
           crate: cargo-docs-rs
       ####### Ensure all tools are loaded before rust-cache, or they will be cached themselves ######
-      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         # this action is used in multiple places
         with:
           cache-on-failure: true
