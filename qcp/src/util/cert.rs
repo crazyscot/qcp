@@ -10,13 +10,39 @@ use rcgen::{
     CertificateParams, CertifiedKey as RcgenCertifiedKey, KeyPair as RcgenKeyPair, PublicKeyData,
 };
 use rustls::crypto::aws_lc_rs as provider;
-use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
-
-use crate::protocol::{
-    DataTag as _, TaggedData,
-    compat::Feature,
-    control::{Compatibility, CredentialsType},
+use rustls_pki_types::{
+    CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, SubjectPublicKeyInfoDer,
 };
+use x509_parser::x509::SubjectPublicKeyInfo;
+
+use crate::{
+    config::structure::Deniable,
+    protocol::{
+        DataTag as _, TaggedData,
+        compat::Feature,
+        control::{Compatibility, CredentialsType},
+    },
+};
+
+/// Error handling for certificate-related operations
+#[derive(thiserror::Error, Debug)]
+#[allow(missing_docs)]
+pub enum CertError {
+    #[error("{0}")]
+    PotentiallyWeakKey(String),
+    #[error("invalid X509 certificate: {0}")]
+    InvalidX509(String),
+    #[error(transparent)]
+    X509Error(#[from] x509_parser::error::X509Error),
+    #[error(transparent)]
+    Asn1ParseFail(#[from] x509_parser::asn1_rs::Err<x509_parser::error::X509Error>),
+    #[error("unknown X509 certificate type {0}")]
+    UnknownCertType(u64),
+    #[error("unsupported key type")]
+    UnsupportedKeyType,
+    #[error("remote sent no certificate data (no bytes)")]
+    CertificateNoBytes,
+}
 
 /// In-memory representation of TLS credentials
 #[allow(missing_debug_implementations)]
@@ -129,14 +155,115 @@ impl Credentials {
     }
 }
 
+/// Representation of key types used in certificates
+#[derive(Debug, Clone, Copy)]
+pub enum KeyType {
+    /// Elliptic Curve key with the given key size in bits.
+    EC(usize),
+    // post-quantum to follow
+}
+
+impl TryFrom<&SubjectPublicKeyInfo<'_>> for KeyType {
+    type Error = CertError;
+
+    fn try_from(spki: &SubjectPublicKeyInfo<'_>) -> Result<Self, Self::Error> {
+        match spki.parsed()? {
+            // qcp has never supported RSA, DSA or GOST keys
+            x509_parser::public_key::PublicKey::EC(ecpoint) => Ok(KeyType::EC(ecpoint.key_size())),
+            _ => Err(CertError::UnsupportedKeyType),
+        }
+    }
+}
+
+impl<'a> TryFrom<SubjectPublicKeyInfoDer<'a>> for KeyType {
+    type Error = CertError;
+
+    fn try_from(der: SubjectPublicKeyInfoDer<'a>) -> Result<Self, Self::Error> {
+        use x509_parser::prelude::*;
+        let (trailing, spki) = SubjectPublicKeyInfo::from_der(&der)?;
+        if !trailing.is_empty() {
+            return Err(CertError::InvalidX509("trailing data after SPKI".into()));
+        }
+        Self::try_from(&spki)
+    }
+}
+
+impl TryFrom<&TaggedData<CredentialsType>> for KeyType {
+    type Error = CertError;
+
+    fn try_from(value: &TaggedData<CredentialsType>) -> Result<Self, Self::Error> {
+        let cert_data = value
+            .data
+            .as_slice_bytes()
+            .ok_or(CertError::CertificateNoBytes)?;
+
+        match value.tag() {
+            Some(CredentialsType::X509) => {
+                // data is a CertificateDer, from Creds.certificate()
+                let cert = CertificateDer::from(cert_data);
+                let (remainder, parsed) = x509_parser::parse_x509_certificate(cert.as_ref())?;
+
+                if !remainder.is_empty() {
+                    return Err(CertError::InvalidX509(
+                        "trailing data after X.509 certificate".into(),
+                    ));
+                }
+                Ok(KeyType::try_from(parsed.public_key())?)
+            }
+            Some(CredentialsType::RawPublicKey) => {
+                // data is a CertifiedKey
+                let spki = SubjectPublicKeyInfoDer::from(cert_data);
+                Ok(KeyType::try_from(spki)?)
+            }
+            None | Some(CredentialsType::Any) => Err(CertError::UnknownCertType(value.tag_raw())),
+        }
+    }
+}
+
+impl KeyType {
+    fn security_check_remote(self, potentially_weak_crypto: Deniable) -> Result<(), CertError> {
+        match self {
+            KeyType::EC(size) if size / 3 < 128 => match potentially_weak_crypto {
+                Deniable::Allow => {}
+                Deniable::Warn => {
+                    tracing::warn!(
+                        "Remote TLS key is potentially weak (ECDSA, {size} bits). This will become an error in future. The remote should be upgraded."
+                    );
+                }
+                Deniable::Deny => {
+                    return Err(CertError::PotentiallyWeakKey(format!(
+                        "Remote TLS key is potentially weak (ECDSA, {size} bits); denying by explicit configuration. The remote should be upgraded."
+                    )));
+                }
+            },
+            KeyType::EC(_) => {
+                tracing::debug!("Remote key type is {self:?}");
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn security_check_for_remote(
+        peer_cert: &TaggedData<CredentialsType>,
+        potentially_weak_crypto: Deniable,
+    ) -> Result<(), CertError> {
+        let typ = KeyType::try_from(peer_cert)?;
+        typ.security_check_remote(potentially_weak_crypto)
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use pretty_assertions::assert_eq;
 
     use crate::{
-        protocol::control::{Compatibility, CredentialsType},
-        util::Credentials,
+        config::structure::Deniable,
+        protocol::{
+            DataTag, Variant,
+            control::{Compatibility, CredentialsType},
+        },
+        util::{Credentials, KeyType},
     };
     #[test]
     fn generate_works() {
@@ -162,5 +289,65 @@ mod tests {
             e.to_string(),
             "RawPublicKey credentials configured, but not supported by remote"
         );
+    }
+
+    #[test]
+    fn test_security_check_p256_weak() {
+        let creds = Credentials::generate_with(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let tagged = creds.to_tagged_data(Compatibility::Level(5), None).unwrap();
+        let result = KeyType::security_check_for_remote(&tagged, Deniable::Deny);
+        assert!(result.is_err());
+        let result = KeyType::security_check_for_remote(&tagged, Deniable::Allow);
+        assert!(result.is_ok());
+        let result = KeyType::security_check_for_remote(&tagged, Deniable::Warn);
+        assert!(result.is_ok());
+    }
+    #[test]
+    fn test_security_check_p384_strong_for_now() {
+        let creds = Credentials::generate_with(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+        let tagged = creds.to_tagged_data(Compatibility::Level(5), None).unwrap();
+        let result = KeyType::security_check_for_remote(&tagged, Deniable::Deny);
+        assert!(result.is_ok());
+    }
+    #[test]
+    fn test_security_check_unsupported_algorithms() {
+        for alg in [
+            &rcgen::PKCS_RSA_SHA256,
+            &rcgen::PKCS_RSA_SHA384,
+            &rcgen::PKCS_RSA_SHA512,
+            &rcgen::PKCS_ED25519,
+        ] {
+            let creds = Credentials::generate_with(alg).unwrap();
+            let tagged = creds.to_tagged_data(Compatibility::Level(5), None).unwrap();
+            let result = KeyType::security_check_for_remote(&tagged, Deniable::Deny);
+            assert!(result.is_err(), "Algorithm {alg:?} should be unsupported");
+        }
+    }
+
+    #[test]
+    fn test_garbage_credentials() {
+        let garbage_raw = CredentialsType::RawPublicKey.with_bytes(vec![0, 1, 2, 3]);
+        let result = KeyType::security_check_for_remote(&garbage_raw, Deniable::Deny);
+        assert!(result.is_err());
+
+        let garbage_x509 = CredentialsType::X509.with_bytes(vec![0, 1, 2, 3]);
+        let result = KeyType::security_check_for_remote(&garbage_x509, Deniable::Deny);
+        assert!(result.is_err());
+
+        let creds = Credentials::generate_with(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut x509 = creds.certificate().to_vec();
+        // Add some trailing garbage
+        x509.extend_from_slice(&[0, 1, 2, 3]);
+        let trailing_x509 = CredentialsType::X509.with_bytes(x509);
+        let result = KeyType::security_check_for_remote(&trailing_x509, Deniable::Deny);
+        assert!(result.is_err());
+
+        let any_cert = CredentialsType::Any.with_bytes(vec![]);
+        let result = KeyType::security_check_for_remote(&any_cert, Deniable::Deny);
+        assert!(result.is_err());
+
+        let any_cert = CredentialsType::Any.with_variant(Variant::Empty);
+        let result = KeyType::security_check_for_remote(&any_cert, Deniable::Deny);
+        assert!(result.is_err());
     }
 }

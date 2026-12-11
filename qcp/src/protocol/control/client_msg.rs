@@ -555,6 +555,7 @@ mod test {
             color: None,
             tls_auth_type: None,
             aes256: None,
+            potentially_weak_crypto: None,
             io_buffer_size: None,
             parallel: None,
         };

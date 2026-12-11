@@ -28,6 +28,29 @@ pub(crate) const MINIMUM_BANDWIDTH: u64 = 150;
 
 pub(crate) const MINIMUM_UDP_BUFFER: u64 = 1024; // ridiculously small, but you have to have a limit somewhere.
 
+/// A tristate option for handling security decisions, such as whether to allow, warn, or deny potentially weak cryptographic algorithms.
+///
+/// There is deliberately no default.
+#[derive(
+    Copy,
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    strum_macros::Display,
+    strum_macros::EnumString,
+    enumscribe::EnumSerialize,
+    enumscribe::EnumDeserialize,
+    clap::ValueEnum,
+)]
+#[strum(ascii_case_insensitive)]
+#[enumscribe(case_insensitive)]
+pub enum Deniable {
+    Allow,
+    Warn,
+    Deny,
+}
+
 /// The set of configurable options supported by qcp.
 ///
 /// **IMPORTANT:** The server and client configurations are combined at runtime.
@@ -503,7 +526,7 @@ CLI options take precedence over the configuration file, which takes precedence 
     #[arg(
         long,
         value_name("TYPE"),
-        help_heading("Connection"),
+        help_heading("Security"),
         display_order(0),
         value_enum,
         ignore_case = true
@@ -524,9 +547,18 @@ CLI options take precedence over the configuration file, which takes precedence 
         num_args(0..=1),
         value_name("BOOL"),
         display_order(0),
-        help_heading("Connection"),
+        help_heading("Security"),
     )]
     pub aes256: bool,
+
+    /// How to handle potentially weak cryptographic algorithms
+    #[arg(
+        long,
+        help_heading("Security"),
+        display_order(0),
+        value_name("Allow/Warn/Deny")
+    )]
+    pub potentially_weak_crypto: Deniable,
 
     /// Local I/O buffer size (bytes).
     ///
@@ -605,6 +637,7 @@ static SYSTEM_DEFAULT_CONFIG: LazyLock<Configuration> = LazyLock::new(|| Configu
     // Other
     tls_auth_type: CredentialsType::Any,
     aes256: false,
+    potentially_weak_crypto: Deniable::Warn,
 
     // Transfer concurrency
     parallel: 1,

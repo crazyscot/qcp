@@ -13,6 +13,7 @@ use tokio::time::timeout;
 use tracing::{Instrument as _, debug, error, info, trace, warn};
 
 use crate::client::Parameters;
+use crate::config::structure::Deniable;
 use crate::config::{Configuration, Configuration_Optional, Manager};
 use crate::control::create_endpoint;
 use crate::protocol::FindTag as _;
@@ -25,7 +26,7 @@ use crate::protocol::control::{
     ServerGreeting, ServerMessage, ServerMessage2Attributes, ServerMessageV2,
 };
 use crate::transport::combine_bandwidth_configurations;
-use crate::util::{Credentials, TimeFormat, TracingSetupFn};
+use crate::util::{Credentials, KeyType, TimeFormat, TracingSetupFn};
 
 #[cfg(test)]
 use mockall::{automock, predicate::*};
@@ -436,6 +437,14 @@ impl<S: SendingStream + 'static, R: ReceivingStream + 'static> ControlChannelSer
         // PHASE 3A: Read client message
         let message2 = self.server_read_client_message().await?;
 
+        KeyType::security_check_for_remote(
+            &message2.credentials,
+            manager.get_config_field::<Deniable>(
+                "potentially_weak_crypto",
+                Some(Configuration::system_default().potentially_weak_crypto),
+            )?,
+        )?;
+
         // PHASE 3B: Process client message
         debug!("using {:?}", message2.connection_type,);
         debug!("Received client message: {message2}");
@@ -527,7 +536,7 @@ impl<S: SendingStream + 'static, R: ReceivingStream + 'static> ControlChannelSer
 mod test {
     use crate::{
         client::Parameters,
-        config::{Configuration_Optional, Manager},
+        config::{Configuration_Optional, Manager, structure::Deniable},
         control::{ControlChannel, ControlChannelServerInterface as _},
         protocol::{
             common::{
@@ -540,7 +549,7 @@ mod test {
             },
             test_helpers::new_test_plumbing,
         },
-        util::{Credentials, PortRange, TimeFormat},
+        util::{CertError, Credentials, PortRange, TimeFormat},
     };
     use anyhow::Result;
     use pretty_assertions::assert_eq;
@@ -584,6 +593,10 @@ mod test {
             let mut rv = Self::new(pipe, compat);
             f(&mut rv.manager);
             rv
+        }
+        fn with_credential(mut self, creds: Credentials) -> Self {
+            self.creds = creds;
+            self
         }
         /// Convenience wrapper, runs the test client (async)
         fn run(&mut self) -> impl Future<Output = Result<ServerMessageV2>> {
@@ -775,5 +788,39 @@ mod test {
 
         let res = tokio::try_join!(cli_fut, ser_fut).unwrap_err();
         assert!(res.to_string().contains("does not support NewReno"));
+    }
+
+    #[tokio::test]
+    async fn security_check_weak_crypto() {
+        let (pipe1, pipe2) = new_test_plumbing();
+
+        // Force the client to use a weak key (P256)
+        let weak = Credentials::generate_with(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut cli = TestClient::new(pipe1, Compatibility::Level(5)).with_credential(weak);
+
+        let cli_fut = cli.run();
+
+        let mut server = ControlChannel::new(pipe2);
+        let mut manager = Manager::without_files(None);
+        let overrides = Configuration_Optional {
+            potentially_weak_crypto: Some(Deniable::Deny),
+            ..Default::default()
+        };
+        manager.merge_provider(overrides);
+
+        let ser_fut = server.run_server(
+            None,
+            &mut manager,
+            setup_tracing_stub,
+            false,
+            Some(Compatibility::Level(5)),
+        );
+
+        let err = tokio::try_join!(cli_fut, ser_fut).unwrap_err();
+        if let Some(e) = err.downcast_ref::<CertError>() {
+            assert!(matches!(e, CertError::PotentiallyWeakKey(_)));
+        } else {
+            panic!("Unexpected error (expected PotentiallyWeakKey)");
+        }
     }
 }

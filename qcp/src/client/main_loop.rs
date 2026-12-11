@@ -16,7 +16,7 @@ use crate::{
     },
     session::{self, CommandStats, RequestResult, factory::TransferPhase},
     util::{
-        Credentials, lookup_host_by_family,
+        Credentials, KeyType, lookup_host_by_family,
         path::{add_pathsep_if_needed, check_untrusted_path},
         process::{ProcessWrapError, ProcessWrapper},
         stats::format_rate,
@@ -56,6 +56,8 @@ pub(crate) enum MainLoopError {
     ProcessWrap(#[from] ProcessWrapError),
     #[error("{1}: {0}")]
     ConfigFile(crate::config::ssh::ConfigFileError, &'static str),
+    #[error(transparent)]
+    CertError(#[from] crate::util::CertError),
 
     #[error(transparent)] // TODO, someday: make this an error enum
     ControlChannel(anyhow::Error),
@@ -368,6 +370,10 @@ impl Client {
             )
         })?;
 
+        KeyType::security_check_for_remote(
+            &qcp_conn.server_message.credentials,
+            config.potentially_weak_crypto,
+        )?;
         // Are any warnings necessary?
         macro_rules! config_check {
             ($check:expr, $feat:ident, $what:literal) => {
@@ -1150,6 +1156,7 @@ fn log_transfer_error(e: &anyhow::Error, _job: &CopyJobSpec) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod test {
+    use assertables::assert_matches;
     use indicatif::MultiProgress;
     use std::net::IpAddr;
     use std::path::Path;
@@ -1171,6 +1178,7 @@ mod test {
 
     use crate::cli::CliArgs;
     use crate::client::main_loop::{MainLoopError, Negotiated, PrepResult, QcpConnection};
+    use crate::config::structure::Deniable;
     #[cfg(unix)]
     use crate::control::create_fake;
     use crate::protocol::common::SendReceivePair;
@@ -1178,6 +1186,7 @@ mod test {
     use crate::session::factory::TransferPhase;
 
     use crate::session::CommandStats;
+    use crate::util::CertError::PotentiallyWeakKey;
     use crate::util::Credentials;
     use crate::{
         Configuration, CopyJobSpec, FileSpec, Parameters,
@@ -1954,6 +1963,7 @@ mod test {
 
     fn dummy_mod_fn(_: &mut Manager, _: &mut Parameters) {}
 
+    #[cfg(unix)] // depends on Unix create_fake helper
     async fn run_testing_control_channel<F: FnOnce(&mut Manager, &mut Parameters)>(
         server_sends: Vec<u8>,
         client_mod_fn: F,
@@ -1971,6 +1981,7 @@ mod test {
         uut.operate_control_channel(&prep, conn).await
     }
 
+    #[cfg(unix)] // depends on Unix create_fake helper
     #[tokio::test]
     async fn test_control_channel() {
         let mut buf = Vec::new();
@@ -1988,13 +1999,60 @@ mod test {
         server_msg.to_writer_framed(&mut buf).unwrap();
 
         let res = run_testing_control_channel(buf, dummy_mod_fn).await;
-        assert!(res.is_ok());
+        let _ = res.unwrap();
     }
 
+    #[cfg(unix)] // depends on Unix create_fake helper
     #[tokio::test]
     async fn test_control_channel_remote_fails() {
         let buf = Vec::new(); // Empty buffer to simulate failure
         let res = run_testing_control_channel(buf, dummy_mod_fn).await;
         assert!(res.is_err());
+    }
+
+    #[cfg(unix)] // depends on Unix create_fake helper
+    #[tokio::test]
+    async fn test_control_channel_remote_weak_crypto() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(BANNER.as_bytes());
+        let server_greet = ServerGreeting::default();
+        server_greet.to_writer_framed(&mut buf).unwrap();
+        // P256 keys now trigger the weak crypto check
+        let creds = Credentials::generate_with(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let msg2 = ServerMessageV2 {
+            credentials: creds
+                .to_tagged_data(crate::protocol::control::Compatibility::Level(5), None)
+                .unwrap(),
+            ..Default::default()
+        };
+        let server_msg = ServerMessage::V2(msg2);
+        server_msg.to_writer_framed(&mut buf).unwrap();
+        // config comes from Client.manager
+
+        let mod_fn = |manager: &mut Manager, _params: &mut Parameters| {
+            let overrides = Configuration_Optional {
+                // Force the error so we can reason about it
+                potentially_weak_crypto: Some(Deniable::Deny),
+                ..Default::default()
+            };
+            manager.apply_system_default();
+            manager.merge_provider(overrides);
+            assert_matches!(
+                manager
+                    .get::<Configuration>()
+                    .unwrap()
+                    .potentially_weak_crypto,
+                Deniable::Deny
+            );
+        };
+
+        let res = run_testing_control_channel(buf, mod_fn).await;
+        match res {
+            Err(MainLoopError::CertError(PotentiallyWeakKey(_))) => (),
+            _ => panic!(
+                "Expected PotentiallyWeakKey error, got {:?}",
+                res.map(|_| ())
+            ),
+        }
     }
 }
