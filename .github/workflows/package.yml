@@ -9,6 +9,10 @@ on:
         type: boolean
         default: false
   workflow_dispatch:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,43 +25,34 @@ jobs:
     name: ${{ matrix.target }}
     timeout-minutes: 15
     strategy:
-      fail-fast: false # useful for testing
+      fail-fast: ${{ ! inputs.release }} # useful for testing
       matrix:
-        include:
-          - target: x86_64-unknown-linux-musl
-            host: ubuntu-24.04
-            archive_fragment: linux-x86_64-musl
-            cache: true
+        # On non-release builds, we smoke test one target per packaging path.
+        include: >-
+          ${{ fromJSON(inputs.release &&
+            '[
+              {"target":"x86_64-unknown-linux-musl","host":"ubuntu-24.04","archive_fragment":"linux-x86_64-musl"},
+              {"target":"aarch64-unknown-linux-musl","host":"ubuntu-24.04-arm","archive_fragment":"linux-aarch64-musl","update_rust":true},
+              {"target":"x86_64-apple-darwin","host":"macos-15","archive_fragment":"osx-x86_64"},
+              {"target":"aarch64-apple-darwin","host":"macos-15","archive_fragment":"osx-aarch64"},
+              {"target":"x86_64-pc-windows-gnu","host":"ubuntu-24.04","archive_fragment":"windows-x86_64-mingw"}
+            ]' ||
+            '[
+              {"target":"x86_64-unknown-linux-musl","host":"ubuntu-24.04","archive_fragment":"linux-x86_64-musl"},
+              {"target":"aarch64-apple-darwin","host":"macos-15","archive_fragment":"osx-aarch64"},
+              {"target":"x86_64-pc-windows-gnu","host":"ubuntu-24.04","archive_fragment":"windows-x86_64-mingw"}
+            ]') }}
 
-          - target: aarch64-unknown-linux-musl
-            host: ubuntu-24.04-arm
-            archive_fragment: linux-aarch64-musl
-            update_rust: true
-
-          - target: x86_64-apple-darwin
-            host: macos-15
-            archive_fragment: osx-x86_64
-          - target: aarch64-apple-darwin
-            host: macos-15
-            archive_fragment: osx-aarch64
-
-          # freebsd cross-builds as of 31 Mar 2025 but is untested.
-          #- target: x86_64-unknown-freebsd
-          #  host: ubuntu-24.04
-
-          # netbsd rust support is tier 2; as of 31 Mar 2025 the crossbuild fails to link (cannot find -lexecinfo).
-
-          # openbsd rust support is tier 3; as of 31 Mar 2025 it has no stable or nightly build.
-
-          #- target: x86_64-pc-windows-msvc
-          #  host: windows-2025
-          #- target: x86_64-pc-windows-gnullvm
-          #  host: ubuntu-24.04
-          - target: x86_64-pc-windows-gnu
-            host: ubuntu-24.04
-            archive_fragment: windows-x86_64-mingw
-            cache: true
-            cache-tag: mingw
+        # freebsd cross-builds as of 31 Mar 2025 but is untested.
+        #- target: x86_64-unknown-freebsd
+        #  host: ubuntu-24.04
+        # netbsd rust support is tier 2; as of 31 Mar 2025 the crossbuild fails to link (cannot find -lexecinfo).
+        # openbsd rust support is tier 3; as of 31 Mar 2025 it has no stable or nightly build.
+        #- target: x86_64-pc-windows-msvc
+        #  host: windows-2025
+        #- target: x86_64-pc-windows-gnullvm
+        #  host: ubuntu-24.04
+        # N.B. Package builds aren't cached as they aren't the core fast feedback loop.
 
     runs-on: ${{ matrix.host }}
     env:
@@ -95,15 +90,15 @@ jobs:
       # 31 Mar 2025: Disabled cacheing.
       # Full cacheing with `cache-targets` saves 30-40s per platform, but at a high space cost.
       # Cacheing with cache-targets: false is a net slowdown.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        # this action is used in multiple places
-        with:
-          # As we package for mingw on linux, the standard cache key arrangement (name/platform) doesn't suit.
-          key: ${{ matrix.cache-tag }}
-          cache-on-failure: true
-          cache-targets: true
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
-        if: ${{ matrix.cache }}
+      #- uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      #  # this action is used in multiple places
+      #  with:
+      #    # As we package for mingw on linux, the standard cache key arrangement (name/platform) doesn't suit.
+      #    key: ${{ matrix.cache-tag }}
+      #    cache-on-failure: true
+      #    cache-targets: true
+      #    save-if: ${{ github.ref == 'refs/heads/dev' }}
+      #  if: ${{ matrix.cache }}
 
       - run: cargo cyclonedx --target ${{ matrix.target }} --verbose
 

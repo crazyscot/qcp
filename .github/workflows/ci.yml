@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 permissions: {}
@@ -21,7 +21,7 @@ jobs:
   checks:
     name: checks
     runs-on: ubuntu-26.04
-    timeout-minutes: 1
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
         with:
@@ -48,14 +48,7 @@ jobs:
 
   cargo-deny:
     runs-on: ubuntu-26.04
-    timeout-minutes: 1
-    strategy:
-      matrix:
-        checks:
-          - advisories
-          - bans licenses sources
-    # Prevent sudden announcement of a new advisory from failing ci:
-    continue-on-error: ${{ matrix.checks == 'advisories' }}
+    timeout-minutes: 3
     steps:
       - name: Install tools
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
@@ -66,7 +59,11 @@ jobs:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
         with:
           persist-credentials: false
-      - run: cargo deny check ${{ matrix.checks }}
+      - run: cargo deny check bans licenses sources
+      - run: cargo deny check advisories
+        if: success() || failure()
+        # Prevent sudden announcement of a new advisory from failing ci:
+        continue-on-error: true
 
   #
   #
@@ -100,6 +97,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         # this action is used in multiple places
         # Cache won't help as much on nightly builds... but there's still value in running it multiple times in one day.
+        if: ${{ matrix.rust-version != 'nightly' }}
         with:
           key: ${{ matrix.rust-version }}
           cache-on-failure: true
@@ -126,11 +124,12 @@ jobs:
         with:
           crate: cargo-docs-rs
       ####### Ensure all tools are loaded before rust-cache, or they will be cached themselves ######
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        # this action is used in multiple places
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
+      # 12 Dec 2026: Decided it's not worth caching the docs build, as it's not a check gating downstreams
+      # - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      #   # this action is used in multiple places
+      #   with:
+      #     cache-on-failure: true
+      #     save-if: ${{ github.ref == 'refs/heads/dev' }}
       - run: cargo docs-rs -p qcp --locked
 
   test:
