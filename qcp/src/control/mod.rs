@@ -9,7 +9,7 @@ mod ssh_process;
 pub use channel::ControlChannel;
 pub(crate) use channel::{ControlChannelServerInterface, stdio_channel};
 pub use endpoint::create_endpoint;
-pub(crate) use ssh_process::create;
+pub(crate) use ssh_process::{SshProcessError, create};
 
 #[cfg(test)]
 pub(crate) use channel::{MockControlChannelServerInterface, ServerResult};

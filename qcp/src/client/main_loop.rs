@@ -18,7 +18,7 @@ use crate::{
     util::{
         Credentials, lookup_host_by_family,
         path::{add_pathsep_if_needed, check_untrusted_path},
-        process::ProcessWrapper,
+        process::{ProcessWrapError, ProcessWrapper},
         stats::format_rate,
         time::{Stopwatch, StopwatchChain},
     },
@@ -47,6 +47,19 @@ use super::job::CopyJobSpec;
 
 /// a shared definition string used in a couple of places
 const SHOW_TIME: &str = "file transfer";
+
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum MainLoopError {
+    #[error(transparent)]
+    SshProcess(#[from] crate::control::SshProcessError),
+    #[error(transparent)]
+    ProcessWrap(#[from] ProcessWrapError),
+    #[error("{1}: {0}")]
+    ConfigFile(crate::config::ssh::ConfigFileError, &'static str),
+
+    #[error(transparent)] // TODO, someday: make this an error enum
+    ControlChannel(anyhow::Error),
+}
 
 /// Main client mode event loop
 ///
@@ -134,8 +147,8 @@ struct QcpConnection {
 }
 
 impl TryFrom<ProcessWrapper> for QcpConnection {
-    type Error = anyhow::Error;
-    fn try_from(mut client: ProcessWrapper) -> Result<Self> {
+    type Error = ProcessWrapError;
+    fn try_from(mut client: ProcessWrapper) -> Result<Self, Self::Error> {
         let control = ControlChannel::new(client.stream_pair()?);
         Ok(Self {
             ssh_client: client,
@@ -313,7 +326,7 @@ impl Client {
         &mut self,
         working_config: &Configuration_Optional,
         prep_result: &PrepResult,
-    ) -> anyhow::Result<(Configuration, QcpConnection)> {
+    ) -> Result<(Configuration, QcpConnection), MainLoopError> {
         self.spinner.set_message("Opening control channel");
         self.spinner.disable_steady_tick(); // otherwise the spinner messes with ssh passphrase prompting; as we're using tokio spinner.suspend() isn't helpful
         self.timers.next("control channel");
@@ -334,7 +347,7 @@ impl Client {
         &mut self,
         prep_result: &PrepResult,
         mut qcp_conn: QcpConnection,
-    ) -> anyhow::Result<(Configuration, QcpConnection)> {
+    ) -> Result<(Configuration, QcpConnection), MainLoopError> {
         qcp_conn.server_message = qcp_conn
             .control
             .run_client(
@@ -345,12 +358,15 @@ impl Client {
                 prep_result.direction(),
                 None,
             )
-            .await?;
+            .await
+            .map_err(MainLoopError::ControlChannel)?;
 
-        let config = self
-            .manager
-            .get::<Configuration>()
-            .context("assembling final client configuration from server message")?;
+        let config = self.manager.get::<Configuration>().map_err(|e| {
+            MainLoopError::ConfigFile(
+                e,
+                "assembling final client configuration from server message",
+            )
+        })?;
 
         // Are any warnings necessary?
         macro_rules! config_check {
@@ -1134,7 +1150,6 @@ fn log_transfer_error(e: &anyhow::Error, _job: &CopyJobSpec) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod test {
-    use assertables::assert_matches;
     use indicatif::MultiProgress;
     use std::net::IpAddr;
     use std::path::Path;
@@ -1155,8 +1170,7 @@ mod test {
     use super::{BiStreamOpener, RequestResult};
 
     use crate::cli::CliArgs;
-    use crate::client::main_loop::{Negotiated, PrepResult, QcpConnection};
-    use crate::config::structure::Deniable;
+    use crate::client::main_loop::{MainLoopError, Negotiated, PrepResult, QcpConnection};
     #[cfg(unix)]
     use crate::control::create_fake;
     use crate::protocol::common::SendReceivePair;
@@ -1943,7 +1957,7 @@ mod test {
     async fn run_testing_control_channel<F: FnOnce(&mut Manager, &mut Parameters)>(
         server_sends: Vec<u8>,
         client_mod_fn: F,
-    ) -> anyhow::Result<(Configuration, QcpConnection)> {
+    ) -> Result<(Configuration, QcpConnection), MainLoopError> {
         let mut uut = make_uut(client_mod_fn, REMOTE_FILE, LOCAL_FILE, 5);
         let dummy_job = CopyJobSpec::default();
         let prep = PrepResult {

@@ -5,7 +5,6 @@ use std::process::Stdio;
 
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 
-use anyhow::{Result, anyhow};
 use tracing::warn;
 
 use crate::protocol::common::SendReceivePair;
@@ -41,14 +40,18 @@ impl Drop for ProcessWrapper {
 impl SendingStream for ChildStdin {}
 impl ReceivingStream for ChildStdout {}
 
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum ProcessWrapError {
+    #[error("Could not spawn child process: {0}")]
+    SpawnFailed(#[from] tokio::io::Error),
+    #[error("Could not access child process {0}")]
+    ChildStreamFailed(&'static str),
+}
+
 impl ProcessWrapper {
     /// Wraps a [`tokio::process::Command`] with our stream wrapper.
-    pub(crate) fn spawn(mut cmd: Command) -> Result<Self> {
-        let process = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|e| anyhow!("could not spawn child process: {e}"))?;
+    pub(crate) fn spawn(mut cmd: Command) -> Result<Self, ProcessWrapError> {
+        let process = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
         Ok(Self { process })
     }
 
@@ -60,7 +63,7 @@ impl ProcessWrapper {
 
     /// A reasonably controlled shutdown.
     /// (If you don't mind being rough, simply drop the [`ProcessWrapper`].)
-    pub(crate) async fn close(&mut self) -> Result<()> {
+    pub(crate) async fn close(&mut self) -> Result<(), ProcessWrapError> {
         // wait() closes the child process stdin
         let _ = self.process.wait().await?;
         Ok(())
@@ -68,16 +71,18 @@ impl ProcessWrapper {
 
     /// Accessor for the communication channels.
     /// Note that this can only be called once; future calls error.
-    pub(crate) fn stream_pair(&mut self) -> Result<SendReceivePair<ChildStdin, ChildStdout>> {
+    pub(crate) fn stream_pair(
+        &mut self,
+    ) -> Result<SendReceivePair<ChildStdin, ChildStdout>, ProcessWrapError> {
         let sp = SendReceivePair::from((
             self.process
                 .stdin
                 .take()
-                .ok_or_else(|| anyhow!("could not access process stdin"))?,
+                .ok_or(ProcessWrapError::ChildStreamFailed("stdin"))?,
             self.process
                 .stdout
                 .take()
-                .ok_or_else(|| anyhow!("could not access process stdout"))?,
+                .ok_or(ProcessWrapError::ChildStreamFailed("stdout"))?,
         ));
         Ok(sp)
     }

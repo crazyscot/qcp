@@ -4,7 +4,6 @@
 use std::process::Stdio;
 use tokio::io::BufReader;
 
-use anyhow::{Context as _, Result};
 use indicatif::MultiProgress;
 use tokio::io::AsyncBufReadExt;
 use tracing::debug;
@@ -69,6 +68,12 @@ fn ssh_cli_args(
     args
 }
 
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum SshProcessError {
+    #[error("Process error: {0}")]
+    Process(#[from] crate::util::process::ProcessWrapError),
+}
+
 /// Constructor
 pub(crate) fn create(
     display: &MultiProgress,
@@ -76,7 +81,7 @@ pub(crate) fn create(
     parameters: &Parameters,
     ssh_hostname: &str,
     connection_type: ConnectionType,
-) -> Result<ProcessWrapper> {
+) -> Result<ProcessWrapper, SshProcessError> {
     let defaults = Configuration::system_default();
 
     let mut server = tokio::process::Command::new(
@@ -100,14 +105,15 @@ pub(crate) fn create(
         let _ = server.stderr(Stdio::piped());
     } // else inherit
     debug!("spawning command: {:?}", server);
-    let mut wrapper = ProcessWrapper::spawn(server)
-        .context("Could not launch control connection to remote server")?;
+    let mut wrapper = ProcessWrapper::spawn(server).map_err(SshProcessError::Process)?;
 
     // Whatever the remote outputs, send it to our output in a way that doesn't mess things up.
     if !parameters.quiet {
         let stderr = wrapper.stderr();
         let Some(stderr) = stderr else {
-            anyhow::bail!("could not get stderr of remote process");
+            return Err(SshProcessError::Process(
+                crate::util::process::ProcessWrapError::ChildStreamFailed("stderr"),
+            ));
         };
         let cloned = display.clone();
         let _reader = tokio::spawn(async move {

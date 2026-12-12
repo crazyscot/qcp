@@ -8,7 +8,6 @@ use crate::{
 
 use super::{ClicolorEnv, Configuration, ssh::ConfigFileError};
 
-use anyhow::Result;
 use figment::{Figment, Provider};
 use serde::{Deserialize, de::Error};
 use std::{
@@ -172,7 +171,7 @@ impl Manager {
     ///
     /// Within qcp, `T` is usually [Configuration], but it isn't intrinsically required to be.
     /// (This is useful for unit testing.)
-    pub fn get<'de, T>(&self) -> anyhow::Result<T, ConfigFileError>
+    pub fn get<'de, T>(&self) -> Result<T, ConfigFileError>
     where
         T: Deserialize<'de>,
     {
@@ -192,7 +191,7 @@ impl Manager {
         &self,
         field: &str,
         default: Option<T>,
-    ) -> anyhow::Result<T, ConfigFileError>
+    ) -> Result<T, ConfigFileError>
     where
         T: Deserialize<'de>,
     {
@@ -227,13 +226,13 @@ impl Manager {
     pub(crate) fn get_color(
         &self,
         default: Option<ColourMode>,
-    ) -> anyhow::Result<ColourMode, ConfigFileError> {
+    ) -> Result<ColourMode, ConfigFileError> {
         self.get_config_field::<ColourMode>("color", default)
     }
 
     /// Performs additional validation checks on the fields present in the configuration, as far as possible.
     /// This is only useful when the [`Manager`] holds a [`Configuration`].
-    pub fn validate_configuration(&self) -> Result<()> {
+    pub fn validate_configuration(&self) -> anyhow::Result<()> {
         self.get::<Configuration>()?.try_validate()
     }
 }
