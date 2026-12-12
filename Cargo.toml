@@ -39,7 +39,7 @@ homedir = "0.3.6"
 human-repr = "1.1.0"
 indicatif = "0.18.4"
 int-enum = "1.2.0"
-jiff = { version = "1.1.0", default-features = false }
+jiff = { version = "1.1.1", default-features = false }
 jzon = "0.12.5"
 lessify = "0.7.0"
 libc = "0.2.186"
@@ -53,11 +53,11 @@ pico-args = "0.5.0"
 pretty_assertions = "1.4.1"
 qcp = { path = "qcp" }
 quinn = { version = "0.11.12", default-features = false, features = ["aws-lc-rs", "rustls-aws-lc-rs"] }
-rcgen = { version = "0.14.11", default-features = false, features = ["aws_lc_rs"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }
 roff = "1.1.1"
 rstest = "0.29.0"
 rustix = "1.1.4"
-rustls = { version = "0.23.48", features = ["aws_lc_rs"] }
+rustls = { version = "0.23.49", features = ["aws_lc_rs"] }
 rustls-pki-types = "1.14.1"
 rusty-fork = "0.3.1"
 serde = "1.0.228"
@@ -74,7 +74,7 @@ tempfile = { version = "3.27.0", default-features = false }
 termsize = "0.1.9"
 thiserror = "2.0.18"
 time = "0.3.55"
-tokio = { version = "1.52.1", default-features = true, features = ["fs", "io-std", "macros", "process", "rt", "time", "sync"] }
+tokio = { version = "1.54.2", default-features = true, features = ["fs", "io-std", "macros", "process", "rt", "time", "sync"] }
 tokio-test = "0.4.5"
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
