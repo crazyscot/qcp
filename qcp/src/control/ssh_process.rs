@@ -126,8 +126,12 @@ pub(crate) fn create(
 #[cfg(test)]
 #[cfg(unix)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-/// Creates a fake client for testing purposes.
-/// It returns a given output stream.
+/// Creates a fake remote process for testing purposes.
+/// It returns a given output stream and accepts whatever it is sent.
+///
+/// Caution: The process writes all output before reading input, so is not suitable
+/// for interactivity, or if either side needs to write more than a pipe buffer
+/// before reading.
 pub(crate) fn create_fake<B>(data: &B) -> ProcessWrapper
 where
     B: AsRef<[u8]> + Send + 'static,
@@ -136,13 +140,16 @@ where
 
     let mut encoded = String::new();
     for byte in data.as_ref() {
-        // Encode each byte as an octal number (osx /bin/echo doesn't grok hex)
-        write!(encoded, "\\0{byte:o}").expect("failed to write to encoded string");
+        write!(encoded, "\\0{byte:03o}").expect("failed to encode byte");
     }
-    eprintln!("Fake client will echo -e {encoded}");
 
-    let mut process = tokio::process::Command::new("echo");
-    let _ = process.args(["-en", &encoded]);
+    let mut process = tokio::process::Command::new("sh");
+    let _ = process.args([
+        "-c",
+        r#"printf '%b' "$1" || exit; exec cat >/dev/null"#,
+        "fake-ssh",
+        &encoded,
+    ]);
     ProcessWrapper::spawn(process).expect("failed to start fake ssh client")
 }
 

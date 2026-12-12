@@ -325,8 +325,16 @@ impl Client {
             prep_result.remote_host(),
             prep_result.remote_address.into(),
         )?;
-        let mut qcp_conn = QcpConnection::try_from(ssh_client)?;
+        let qcp_conn = QcpConnection::try_from(ssh_client)?;
+        self.operate_control_channel(prep_result, qcp_conn).await
+    }
 
+    // this is a testing seam so the behaviour can be tested independently of client_main
+    async fn operate_control_channel(
+        &mut self,
+        prep_result: &PrepResult,
+        mut qcp_conn: QcpConnection,
+    ) -> anyhow::Result<(Configuration, QcpConnection)> {
         qcp_conn.server_message = qcp_conn
             .control
             .run_client(
@@ -1126,7 +1134,9 @@ fn log_transfer_error(e: &anyhow::Error, _job: &CopyJobSpec) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod test {
+    use assertables::assert_matches;
     use indicatif::MultiProgress;
+    use std::net::IpAddr;
     use std::path::Path;
     use std::sync::{
         Arc, Mutex,
@@ -1145,13 +1155,16 @@ mod test {
     use super::{BiStreamOpener, RequestResult};
 
     use crate::cli::CliArgs;
-    use crate::client::main_loop::Negotiated;
+    use crate::client::main_loop::{Negotiated, PrepResult, QcpConnection};
+    use crate::config::structure::Deniable;
     #[cfg(unix)]
     use crate::control::create_fake;
     use crate::protocol::common::SendReceivePair;
+    use crate::protocol::control::{BANNER, ServerGreeting, ServerMessage, ServerMessageV2};
     use crate::session::factory::TransferPhase;
 
     use crate::session::CommandStats;
+    use crate::util::Credentials;
     use crate::{
         Configuration, CopyJobSpec, FileSpec, Parameters,
         client::main_loop::Client,
@@ -1189,8 +1202,7 @@ mod test {
 
         f(&mut mgr, &mut args.client_params);
 
-        let mut client =
-            Client::new(Manager::without_default(None), MultiProgress::new(), args).unwrap();
+        let mut client = Client::new(mgr, MultiProgress::new(), args).unwrap();
         client.negotiated = Some(Negotiated {
             config: Configuration::system_default().clone(),
             compat: crate::protocol::control::Compatibility::Level(compat_level),
@@ -1924,5 +1936,51 @@ mod test {
         assert_eq!(tracker.conn_responses.len(), 0);
         // At least one stream was opened.
         assert!(tracker.peak_concurrent.load(Ordering::SeqCst) >= 1);
+    }
+
+    fn dummy_mod_fn(_: &mut Manager, _: &mut Parameters) {}
+
+    async fn run_testing_control_channel<F: FnOnce(&mut Manager, &mut Parameters)>(
+        server_sends: Vec<u8>,
+        client_mod_fn: F,
+    ) -> anyhow::Result<(Configuration, QcpConnection)> {
+        let mut uut = make_uut(client_mod_fn, REMOTE_FILE, LOCAL_FILE, 5);
+        let dummy_job = CopyJobSpec::default();
+        let prep = PrepResult {
+            remote_address: IpAddr::V4("127.0.0.1".parse().unwrap()),
+            job_specs: vec![dummy_job],
+            full_success: true,
+        };
+
+        let chan = create_fake(&server_sends);
+        let conn = QcpConnection::try_from(chan).unwrap();
+        uut.operate_control_channel(&prep, conn).await
+    }
+
+    #[tokio::test]
+    async fn test_control_channel() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(BANNER.as_bytes());
+        let server_greet = ServerGreeting::default();
+        server_greet.to_writer_framed(&mut buf).unwrap();
+        let creds = Credentials::generate().unwrap();
+        let msg2 = ServerMessageV2 {
+            credentials: creds
+                .to_tagged_data(crate::protocol::control::Compatibility::Level(5), None)
+                .unwrap(),
+            ..Default::default()
+        };
+        let server_msg = ServerMessage::V2(msg2);
+        server_msg.to_writer_framed(&mut buf).unwrap();
+
+        let res = run_testing_control_channel(buf, dummy_mod_fn).await;
+        assert!(res.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_control_channel_remote_fails() {
+        let buf = Vec::new(); // Empty buffer to simulate failure
+        let res = run_testing_control_channel(buf, dummy_mod_fn).await;
+        assert!(res.is_err());
     }
 }
