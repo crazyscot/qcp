@@ -24,7 +24,6 @@ use quinn::{EndpointConfig, rustls};
 use rustls::{
     RootCertStore,
     client::{AlwaysResolvesClientRawPublicKeys, WebPkiServerVerifier, danger::ServerCertVerifier},
-    crypto::CryptoProvider,
     server::{
         AlwaysResolvesServerRawPublicKeys, ResolvesServerCert, WebPkiClientVerifier,
         danger::ClientCertVerifier,
@@ -36,7 +35,7 @@ use rustls_pki_types::{
     SubjectPublicKeyInfoDer,
     pem::{PemObject, SectionKind},
 };
-use std::{borrow::Borrow, sync::Arc};
+use std::sync::Arc;
 use tracing::{Level, debug, span, trace, warn};
 
 /// Creates the QUIC endpoint:
@@ -112,11 +111,17 @@ fn server_config(
         anyhow::bail!("Missing peer credentials");
     };
 
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider.cipher_suites = crate::control::crypto::select_cipher_suites(config.aes256).to_vec();
+    let provider = Arc::new(provider);
+    debug!("Using cipher suites {:?}", provider.cipher_suites);
+
     let verifier: Arc<dyn ClientCertVerifier> = match peer_cert.tag() {
         Some(CredentialsType::X509) => {
             let mut root_store = RootCertStore::empty();
             root_store.add(peer_cert_data.as_slice().into())?;
-            WebPkiClientVerifier::builder(root_store.into()).build()?
+            WebPkiClientVerifier::builder_with_provider(root_store.into(), provider.clone())
+                .build()?
         }
         Some(CredentialsType::RawPublicKey) => {
             //let cert = CertificateDer::from(peer_cert_data.to_owned());
@@ -133,13 +138,6 @@ fn server_config(
             anyhow::bail!("client sent unknown cert type {}", peer_cert.tag_raw())
         }
     };
-    let temp_builder = rustls::ServerConfig::builder();
-    let base_provider = temp_builder.crypto_provider();
-    let mut provider =
-        <Arc<CryptoProvider> as Borrow<CryptoProvider>>::borrow(base_provider).clone();
-    provider.cipher_suites = crate::control::crypto::select_cipher_suites(config.aes256).to_vec();
-    let provider = Arc::new(provider);
-    debug!("Using cipher suites {:?}", provider.cipher_suites);
 
     let builder = rustls::ServerConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&TLS13])?
@@ -185,10 +183,7 @@ fn client_config(
         anyhow::bail!("Missing peer credentials");
     };
 
-    let temp_builder = rustls::ClientConfig::builder();
-    let base_provider = temp_builder.crypto_provider();
-    let mut provider =
-        <Arc<CryptoProvider> as Borrow<CryptoProvider>>::borrow(base_provider).clone();
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
     provider.cipher_suites = crate::control::crypto::select_cipher_suites(config.aes256).to_vec();
     let provider = Arc::new(provider);
 
@@ -196,7 +191,9 @@ fn client_config(
         Some(CredentialsType::X509) => {
             let mut root_store = RootCertStore::empty();
             root_store.add(peer_cert_data.as_slice().into())?;
-            let verifier = WebPkiServerVerifier::builder(root_store.into()).build()?;
+            let verifier =
+                WebPkiServerVerifier::builder_with_provider(root_store.into(), provider.clone())
+                    .build()?;
             rustls::ClientConfig::builder_with_provider(provider)
                 .with_protocol_versions(&[&TLS13])?
                 .with_webpki_verifier(verifier)
