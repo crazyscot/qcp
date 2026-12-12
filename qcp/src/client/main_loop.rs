@@ -1203,14 +1203,16 @@ mod test {
         dest: &str,
         compat_level: u16,
     ) -> Client {
-        make_uut_multi(f, &[src], dest, compat_level)
+        make_uut_2(f, &[src], dest, compat_level, false)
     }
 
-    fn make_uut_multi<F: FnOnce(&mut Manager, &mut Parameters)>(
+    fn make_uut_2<F: FnOnce(&mut Manager, &mut Parameters)>(
         f: F,
         src: &[&str],
         dest: &str,
         compat_level: u16,
+        // IMPORTANT: if config_is_important is true, the client's configuration set up by `f` will be used; this must include the system defaults.
+        config_is_important: bool,
     ) -> Client {
         let mut mgr = Manager::without_default(None);
         let mut paths = src
@@ -1226,8 +1228,13 @@ mod test {
         f(&mut mgr, &mut args.client_params);
 
         let mut client = Client::new(mgr, MultiProgress::new(), args).unwrap();
+        let config = if config_is_important {
+            client.manager.get::<Configuration>().unwrap()
+        } else {
+            Configuration::system_default().clone()
+        };
         client.negotiated = Some(Negotiated {
-            config: Configuration::system_default().clone(),
+            config,
             compat: crate::protocol::control::Compatibility::Level(compat_level),
         });
         client
@@ -1243,7 +1250,7 @@ mod test {
 
     #[test]
     fn prep_valid_hostname() {
-        let mut uut = make_uut(|_, _| (), REMOTE_FILE, LOCAL_FILE, 1);
+        let mut uut = make_uut_2(|_, _| (), &[REMOTE_FILE], LOCAL_FILE, 1, false);
         let working = Configuration_Optional::default();
         let res = uut.prep(&working, Configuration::system_default()).unwrap();
         assert_eq!(res.remote_address, Ipv4Addr::new(8, 8, 8, 8));
@@ -1272,7 +1279,21 @@ mod test {
         use crate::client::main_loop::QcpConnection;
         use crate::protocol::control::{ClosedownReport, ClosedownReportV1, Compatibility};
 
-        let mut uut = make_uut(|_, _| (), "127.0.0.1:file", LOCAL_FILE, 1);
+        let mut uut = make_uut_2(
+            |mgr, _| {
+                let overrides = Configuration_Optional {
+                    // A default timeout here causes the test to sit around for 5 seconds doing nothing
+                    timeout: Some(0),
+                    ..Default::default()
+                };
+                mgr.apply_system_default();
+                mgr.merge_provider(overrides);
+            },
+            &["127.0.0.1:file"],
+            LOCAL_FILE,
+            1,
+            true,
+        );
         let working = Configuration_Optional::default();
         let config = Configuration::system_default().clone();
         let prep_result = uut.prep(&working, Configuration::system_default()).unwrap();

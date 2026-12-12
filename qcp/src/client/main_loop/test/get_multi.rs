@@ -246,7 +246,7 @@ async fn get_multi(
         };
 
         // We need the tray path to be able to work with absolute paths.
-        let mut uut = super::make_uut_multi(|_, _| (), &sources_strs, &dest, 4);
+        let mut uut = super::make_uut_2(|_, _| (), &sources_strs, &dest, 4, false);
         uut.args.client_params.remote_debug = true;
         uut.args.client_params.preserve = preserve_metadata;
         uut.display = MultiProgress::with_draw_target(ProgressDrawTarget::hidden());
@@ -366,7 +366,7 @@ async fn get_multi_single_file(
         let src_file = "s/src1/file1.txt".replace('/', MAIN_SEPARATOR_STR);
         let dest = OUTPUT_DIRECTORY.to_string();
 
-        let mut uut = super::make_uut_multi(|_, _| (), &sources, &dest, 4);
+        let mut uut = super::make_uut_2(|_, _| (), &sources, &dest, 4, false);
         uut.args.client_params.remote_debug = true;
         uut.display = MultiProgress::with_draw_target(ProgressDrawTarget::hidden());
         uut.spinner = ProgressBar::hidden();
