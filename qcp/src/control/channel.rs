@@ -554,6 +554,7 @@ mod test {
     use anyhow::Result;
     use pretty_assertions::assert_eq;
     use quinn::ConnectionStats;
+    use std::time::Duration;
     use tokio::io::AsyncWriteExt;
 
     #[allow(clippy::unnecessary_wraps)]
@@ -618,17 +619,26 @@ mod test {
         let (pipe1, pipe2) = new_test_plumbing();
         let mut cli = TestClient::new(pipe1, compat);
         cli.params.remote_config = true;
-        let cli_fut = cli.run();
 
         let mut server = ControlChannel::new(pipe2);
         let mut manager = Manager::without_files(None);
-        let ser_fut =
-            server.run_server(None, &mut manager, setup_tracing_stub, false, Some(compat));
 
-        let (cli_res, ser_res) = tokio::join!(cli_fut, ser_fut);
-        eprintln!("Client: {cli_res:?}\nServer: {ser_res:?}");
-        assert!(cli_res.is_ok());
-        assert!(ser_res.is_ok());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                async {
+                    let result = cli.run().await;
+                    assert!(result.is_ok(), "unexpected client result: {result:?}");
+                },
+                async {
+                    let result = server
+                        .run_server(None, &mut manager, setup_tracing_stub, false, Some(compat))
+                        .await;
+                    assert!(result.is_ok(), "unexpected server result: {result:?}");
+                }
+            )
+        })
+        .await
+        .expect("timeout expired");
 
         let stats = ConnectionStats::default();
         let expected = ClosedownReportV1::from(&stats);
@@ -695,25 +705,43 @@ mod test {
             },
             Compatibility::Level(1),
         );
-        let cli_fut = cli.run();
-
         let mut server = ControlChannel::new(pipe2);
         let mut manager = Manager::without_files(None);
         // non-overlapping port range, will fail to negotiate
         manager.merge_provider(fake_cli_with_port(22222, 22222));
-        let ser_fut = server.run_server(
-            None,
-            &mut manager,
-            setup_tracing_stub,
-            false,
-            Some(Compatibility::Level(1)),
-        );
 
-        let (cli_res, ser_res) = tokio::join!(cli_fut, ser_fut);
-        assert!(cli_res.is_err());
-        assert!(cli_res.is_err_and(|e| e.to_string().contains("Negotiation Failed")));
-        assert!(ser_res.is_err());
-        assert!(ser_res.is_err_and(|e| e.to_string().contains("negotiation failed")));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                async move {
+                    let result = cli.run().await;
+                    assert!(
+                        result
+                            .as_ref()
+                            .is_err_and(|e| e.to_string().contains("Negotiation Failed")),
+                        "unexpected client result: {result:?}"
+                    );
+                },
+                async move {
+                    let result = server
+                        .run_server(
+                            None,
+                            &mut manager,
+                            setup_tracing_stub,
+                            false,
+                            Some(Compatibility::Level(1)),
+                        )
+                        .await;
+                    assert!(
+                        result
+                            .as_ref()
+                            .is_err_and(|e| e.to_string().contains("negotiation failed")),
+                        "unexpected server result: {result:?}"
+                    );
+                }
+            );
+        })
+        .await
+        .expect("client/server negotiation timed out");
     }
 
     #[tokio::test]
