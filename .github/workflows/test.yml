@@ -56,6 +56,7 @@ jobs:
           - target: x86_64-pc-windows-gnu
             host: ubuntu-24.04
             cache: true
+            cache-tag: mingw
 
     runs-on: ${{ matrix.host }}
     steps:
@@ -89,8 +90,7 @@ jobs:
         # this action is used in multiple places
         with:
           # As we run tests for mingw on linux, the standard cache key arrangement (name/platform) doesn't suit.
-          shared-key: test
-          key: ${{ matrix.target }}
+          key: ${{ matrix.cache-tag }}
           cache-on-failure: true
           cache-targets: true
           save-if: ${{ github.ref == 'refs/heads/dev' }}

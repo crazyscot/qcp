@@ -57,6 +57,7 @@ jobs:
             host: ubuntu-24.04
             archive_fragment: windows-x86_64-mingw
             cache: true
+            cache-tag: mingw
 
     runs-on: ${{ matrix.host }}
     env:
@@ -98,8 +99,7 @@ jobs:
         # this action is used in multiple places
         with:
           # As we package for mingw on linux, the standard cache key arrangement (name/platform) doesn't suit.
-          shared-key: package
-          key: ${{ matrix.target }}
+          key: ${{ matrix.cache-tag }}
           cache-on-failure: true
           cache-targets: true
           save-if: ${{ github.ref == 'refs/heads/dev' }}
