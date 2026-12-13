@@ -23,6 +23,27 @@ pub trait CryptoEvaluation {
     fn post_quantum_secure(&self) -> bool;
 }
 
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum SecurityError {
+    #[error("{1} TLS negotiated potentially weak key exchange group {0}. It should be upgraded.")]
+    WeakKx(KXGroup, &'static str),
+    #[error("Failed to obtain TLS handshake data")]
+    HandshakeDataUnavailable,
+    #[error("{1} TLS signing key is potentially weak ({0}). It should be upgraded.")]
+    PotentiallyWeakKey(KeyType, &'static str),
+    #[error(transparent)]
+    CertError(#[from] CertError),
+}
+
+/// Trait implementing security checks for cryptographic users such as TLS connections
+pub(crate) trait SecurityExt {
+    fn security_check(
+        &self,
+        config: &Configuration,
+        remote_is: &'static str,
+    ) -> Result<(), SecurityError>;
+}
+
 /// Nomenclature for key types used in certificates
 #[derive(Debug, Clone, Copy, derive_more::Display)]
 pub enum KeyType {
@@ -217,44 +238,36 @@ impl TryFrom<&TaggedData<CredentialsType>> for KeyType {
 }
 
 impl KeyType {
-    fn security_check_remote(
-        self,
-        remote: &str,
-        potentially_weak_crypto: Deniable,
-    ) -> Result<(), CertError> {
-        match self {
-            KeyType::ECDSA(EcCurve::P256 | EcCurve::Unknown | EcCurve::Secp256k1) => {
-                match potentially_weak_crypto {
-                    Deniable::Allow => {}
-                    Deniable::Warn => {
-                        tracing::warn!(
-                            "{remote} TLS key is potentially weak ({self}). This will become an error in future. The remote should be upgraded."
-                        );
-                    }
-                    Deniable::Deny => {
-                        return Err(CertError::PotentiallyWeakKey(format!(
-                            "{remote} TLS key is potentially weak ({self}); denying by explicit configuration. The remote should be upgraded."
-                        )));
-                    }
+    pub(crate) fn security_check_for_remote(
+        peer_cert: &TaggedData<CredentialsType>,
+        remote_is: &'static str,
+        config: &Configuration,
+    ) -> Result<(), SecurityError> {
+        let typ = KeyType::try_from(peer_cert)?;
+        typ.security_check(config, remote_is)
+    }
+}
+
+impl SecurityExt for KeyType {
+    fn security_check(
+        &self,
+        config: &Configuration,
+        remote_is: &'static str,
+    ) -> Result<(), SecurityError> {
+        if self.potentially_weak() {
+            match config.potentially_weak_crypto {
+                Deniable::Allow => {}
+                Deniable::Warn => {
+                    tracing::warn!(
+                        "{remote_is} TLS key is potentially weak ({self}). This will become an error in future. The remote should be upgraded."
+                    );
                 }
-            }
-            KeyType::ECDSA(_) => {
-                tracing::debug!("{remote} key type is {self}");
-            }
-            KeyType::MLDSA(_) => {
-                tracing::debug!("{remote} key type is {self}");
+                Deniable::Deny => {
+                    return Err(SecurityError::PotentiallyWeakKey(*self, remote_is));
+                }
             }
         }
         Ok(())
-    }
-
-    pub(crate) fn security_check_for_remote(
-        peer_cert: &TaggedData<CredentialsType>,
-        remote_is: &str,
-        potentially_weak_crypto: Deniable,
-    ) -> Result<(), CertError> {
-        let typ = KeyType::try_from(peer_cert)?;
-        typ.security_check_remote(remote_is, potentially_weak_crypto)
     }
 }
 
@@ -281,20 +294,12 @@ impl CryptoEvaluation for KXGroup {
     }
 }
 
-#[derive(thiserror::Error, Debug)]
-pub(crate) enum SecurityError {
-    #[error("TLS negotiated potentially weak key exchange group {0}")]
-    WeakKx(KXGroup),
-    #[error("Failed to obtain TLS handshake data")]
-    HandshakeDataUnavailable,
-}
-
-pub(crate) trait SecurityExt {
-    fn security_check(&self, config: &Configuration, remote_is: &str) -> Result<(), SecurityError>;
-}
-
 impl SecurityExt for quinn::Connection {
-    fn security_check(&self, config: &Configuration, remote_is: &str) -> Result<(), SecurityError> {
+    fn security_check(
+        &self,
+        config: &Configuration,
+        remote_is: &'static str,
+    ) -> Result<(), SecurityError> {
         if let Some(hsd) = self.handshake_data()
             && let Some(hsd) = hsd.downcast_ref::<quinn::crypto::rustls::HandshakeData>()
         {
@@ -307,10 +312,10 @@ impl SecurityExt for quinn::Connection {
                 match config.potentially_weak_crypto {
                     Deniable::Allow => {}
                     Deniable::Warn => {
-                        warn!("{}", SecurityError::WeakKx(kx));
+                        warn!("{}", SecurityError::WeakKx(kx, remote_is));
                     }
                     Deniable::Deny => {
-                        return Err(SecurityError::WeakKx(kx));
+                        return Err(SecurityError::WeakKx(kx, remote_is));
                     }
                 }
             }

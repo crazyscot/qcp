@@ -20,8 +20,6 @@ use crate::protocol::{
 #[derive(thiserror::Error, Debug)]
 #[allow(missing_docs)]
 pub enum CertError {
-    #[error("{0}")]
-    PotentiallyWeakKey(String),
     #[error("invalid X509 certificate: {0}")]
     InvalidX509(String),
     #[error(transparent)]
@@ -233,12 +231,16 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use crate::{
+        Configuration,
         config::structure::Deniable,
         protocol::{
             DataTag, Variant,
             control::{Compatibility, CredentialsType},
         },
-        util::{Credentials, crypto::KeyType},
+        util::{
+            CertError, Credentials,
+            crypto::{KeyType, SecurityError},
+        },
     };
     #[test]
     fn generate_works() {
@@ -266,26 +268,50 @@ mod tests {
         );
     }
 
+    fn config_wc_wrap(potentially_weak_crypto: Deniable) -> Configuration {
+        Configuration {
+            potentially_weak_crypto,
+            ..Configuration::system_default().clone()
+        }
+    }
+
     #[test]
     fn test_security_check_p256_weak() {
         let creds = Credentials::try_from(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let tagged = creds.to_tagged_data(Compatibility::Level(5), None).unwrap();
-        let result = KeyType::security_check_for_remote(&tagged, "test remote", Deniable::Deny);
+        let result = KeyType::security_check_for_remote(
+            &tagged,
+            "test remote",
+            &config_wc_wrap(Deniable::Deny),
+        );
         assert!(result.is_err());
-        let result = KeyType::security_check_for_remote(&tagged, "test remote", Deniable::Allow);
+        let result = KeyType::security_check_for_remote(
+            &tagged,
+            "test remote",
+            &config_wc_wrap(Deniable::Allow),
+        );
         assert!(result.is_ok());
-        let result = KeyType::security_check_for_remote(&tagged, "test remote", Deniable::Warn);
+        let result = KeyType::security_check_for_remote(
+            &tagged,
+            "test remote",
+            &config_wc_wrap(Deniable::Warn),
+        );
         assert!(result.is_ok());
     }
     #[test]
     fn test_security_check_p384_strong_for_now() {
         let creds = Credentials::try_from(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
         let tagged = creds.to_tagged_data(Compatibility::Level(5), None).unwrap();
-        let result = KeyType::security_check_for_remote(&tagged, "test remote", Deniable::Deny);
+        let result = KeyType::security_check_for_remote(
+            &tagged,
+            "test remote",
+            &config_wc_wrap(Deniable::Deny),
+        );
         assert!(result.is_ok());
     }
     #[test]
     fn test_security_check_unsupported_algorithms() {
+        let deny = &config_wc_wrap(Deniable::Deny);
         for alg in [
             &rcgen::PKCS_RSA_SHA256,
             &rcgen::PKCS_RSA_SHA384,
@@ -294,21 +320,24 @@ mod tests {
         ] {
             let creds = Credentials::try_from(alg).unwrap();
             let tagged = creds.to_tagged_data(Compatibility::Level(5), None).unwrap();
-            let result = KeyType::security_check_for_remote(&tagged, "test remote", Deniable::Deny);
-            assert!(result.is_err(), "Algorithm {alg:?} should be unsupported");
+            let err = KeyType::security_check_for_remote(&tagged, "test remote", deny).unwrap_err();
+            assertables::assert_matches!(
+                err,
+                SecurityError::CertError(CertError::UnsupportedKeyType)
+            );
         }
     }
 
     #[test]
     fn test_garbage_credentials() {
+        let deny = &config_wc_wrap(Deniable::Deny);
+
         let garbage_raw = CredentialsType::RawPublicKey.with_bytes(vec![0, 1, 2, 3]);
-        let result =
-            KeyType::security_check_for_remote(&garbage_raw, "test remote", Deniable::Deny);
+        let result = KeyType::security_check_for_remote(&garbage_raw, "test remote", deny);
         assert!(result.is_err());
 
         let garbage_x509 = CredentialsType::X509.with_bytes(vec![0, 1, 2, 3]);
-        let result =
-            KeyType::security_check_for_remote(&garbage_x509, "test remote", Deniable::Deny);
+        let result = KeyType::security_check_for_remote(&garbage_x509, "test remote", deny);
         assert!(result.is_err());
 
         let creds = Credentials::try_from(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
@@ -316,16 +345,15 @@ mod tests {
         // Add some trailing garbage
         x509.extend_from_slice(&[0, 1, 2, 3]);
         let trailing_x509 = CredentialsType::X509.with_bytes(x509);
-        let result =
-            KeyType::security_check_for_remote(&trailing_x509, "test remote", Deniable::Deny);
+        let result = KeyType::security_check_for_remote(&trailing_x509, "test remote", deny);
         assert!(result.is_err());
 
         let any_cert = CredentialsType::Any.with_bytes(vec![]);
-        let result = KeyType::security_check_for_remote(&any_cert, "test remote", Deniable::Deny);
+        let result = KeyType::security_check_for_remote(&any_cert, "test remote", deny);
         assert!(result.is_err());
 
         let any_cert = CredentialsType::Any.with_variant(Variant::Empty);
-        let result = KeyType::security_check_for_remote(&any_cert, "test remote", Deniable::Deny);
+        let result = KeyType::security_check_for_remote(&any_cert, "test remote", deny);
         assert!(result.is_err());
     }
 }
