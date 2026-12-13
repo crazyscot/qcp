@@ -149,8 +149,8 @@ fn server_config(
                 debug!("Using X509 certificate");
                 Arc::new(SingleCertAndKey::from(
                     rustls::sign::CertifiedKey::from_der(
-                        vec![our_creds.certificate().clone()],
-                        our_creds.private_key_der(),
+                        vec![our_creds.certificate()?.clone()],
+                        our_creds.private_key_der()?,
                         &provider,
                     )?,
                 ))
@@ -217,8 +217,8 @@ fn client_config(
         CredentialsType::X509 => {
             debug!("Using X509 credentials");
             builder.with_client_auth_cert(
-                vec![our_creds.certificate().clone()],
-                our_creds.private_key_der(),
+                vec![our_creds.certificate()?.clone()],
+                our_creds.private_key_der()?,
             )?
         }
         CredentialsType::RawPublicKey => {

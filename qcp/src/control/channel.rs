@@ -70,6 +70,11 @@ pub struct ControlChannel<S: SendingStream, R: ReceivingStream> {
 impl SendingStream for Stdout {}
 impl ReceivingStream for Stdin {}
 
+pub(crate) struct ClientTestHooks {
+    pub force_compat: Option<Compatibility>,
+    pub force_credentials: bool, // if true, assume the credentials are already valid and do not regenerate them
+}
+
 /// Creates a channel using the current process stdin/out
 ///
 /// # Caution
@@ -215,14 +220,18 @@ impl<S: SendingStream, R: ReceivingStream> ControlChannel<S, R> {
     /// Runs the client side of the operation, end-to-end.
     ///
     /// Checks the banner, sends the Client Message, reads the Server Message.
+    /// This will generate a keypair and populate the output parameter `credentials` based on the remote's compatibility level.
+    /// (There is no material downgrade attack in the control channel; the control channel is assumed a secure channel.
+    /// While an attacker could modify the remote's `qcp` binary to advertise a different compatibility level, if they can do
+    /// that all bets are off: they could compromise your security in many other ways.)
     pub(crate) async fn run_client(
         &mut self,
-        credentials: &Credentials,
+        credentials: &mut Credentials,
         connection_type: ConnectionType,
         manager: &mut Manager,
         parameters: &Parameters,
         direction: Direction,
-        force_compat: Option<Compatibility>,
+        test_hooks: Option<ClientTestHooks>,
     ) -> Result<ServerMessageV2> {
         trace!("opening control channel");
 
@@ -231,9 +240,18 @@ impl<S: SendingStream, R: ReceivingStream> ControlChannel<S, R> {
 
         // PHASE 2: EXCHANGE GREETINGS
         let remote_greeting = self
-            .client_exchange_greetings(parameters.remote_debug, force_compat)
+            .client_exchange_greetings(
+                parameters.remote_debug,
+                test_hooks.as_ref().and_then(|h| h.force_compat),
+            )
             .await?;
         debug!("Received server greeting: {remote_greeting:?}");
+
+        let force_credentials = test_hooks.as_ref().is_some_and(|h| h.force_credentials);
+
+        if !force_credentials {
+            credentials.generate_for(self.selected_compat)?;
+        }
 
         // PHASE 3: EXCHANGE OF MESSAGES
         let working = manager.get::<Configuration_Optional>().unwrap_or_default();
@@ -439,6 +457,7 @@ impl<S: SendingStream + 'static, R: ReceivingStream + 'static> ControlChannelSer
 
         KeyType::security_check_for_remote(
             &message2.credentials,
+            "client",
             manager.get_config_field::<Deniable>(
                 "potentially_weak_crypto",
                 Some(Configuration::system_default().potentially_weak_crypto),
@@ -477,7 +496,9 @@ impl<S: SendingStream + 'static, R: ReceivingStream + 'static> ControlChannelSer
         }
 
         // PHASE 3C: Create the QUIC endpoint
-        let credentials = Credentials::generate()?;
+        let mut credentials = Credentials::new();
+        credentials.generate_for(self.selected_compat)?;
+
         let direction = Direction::from(
             message2
                 .attributes
@@ -537,7 +558,7 @@ mod test {
     use crate::{
         client::Parameters,
         config::{Configuration_Optional, Manager, structure::Deniable},
-        control::{ControlChannel, ControlChannelServerInterface as _},
+        control::{ControlChannel, ControlChannelServerInterface as _, channel::ClientTestHooks},
         protocol::{
             common::{
                 MessageHeader, ProtocolMessage as _, ReceivingStream, SendReceivePair,
@@ -569,7 +590,7 @@ mod test {
     }
 
     struct TestClient<S: SendingStream, R: ReceivingStream> {
-        creds: Credentials,
+        creds: Credentials, // this will be overwritten by the client control phase unless you set the force_credentials flag in `run()`
         manager: Manager,
         params: Parameters,
         client: ControlChannel<S, R>,
@@ -578,7 +599,7 @@ mod test {
     impl<S: SendingStream, R: ReceivingStream> TestClient<S, R> {
         fn new(pipe: SendReceivePair<S, R>, compat: Compatibility) -> TestClient<S, R> {
             Self {
-                creds: Credentials::generate().unwrap(),
+                creds: Credentials::new(),
                 manager: Manager::without_files(None),
                 params: Parameters::default(),
                 client: ControlChannel::new(pipe),
@@ -600,14 +621,20 @@ mod test {
             self
         }
         /// Convenience wrapper, runs the test client (async)
-        fn run(&mut self) -> impl Future<Output = Result<ServerMessageV2>> {
+        fn run(
+            &mut self,
+            force_credentials: bool,
+        ) -> impl Future<Output = Result<ServerMessageV2>> {
             self.client.run_client(
-                &self.creds,
+                &mut self.creds,
                 ConnectionType::Ipv4,
                 &mut self.manager,
                 &self.params,
                 crate::protocol::control::Direction::Both,
-                Some(self.compat),
+                Some(ClientTestHooks {
+                    force_compat: Some(self.compat),
+                    force_credentials,
+                }),
             )
         }
     }
@@ -626,7 +653,7 @@ mod test {
         tokio::time::timeout(Duration::from_secs(5), async {
             tokio::join!(
                 async {
-                    let result = cli.run().await;
+                    let result = cli.run(false).await;
                     assert!(result.is_ok(), "unexpected client result: {result:?}");
                 },
                 async {
@@ -663,7 +690,7 @@ mod test {
     async fn old_banner() {
         let (pipe1, mut pipe2) = new_test_plumbing();
         let mut cli = TestClient::new(pipe1, Compatibility::Level(1));
-        let cli_fut = cli.run();
+        let cli_fut = cli.run(false);
         pipe2.send.write_all(OLD_BANNER.as_bytes()).await.unwrap();
         let res = cli_fut.await;
         assert!(res.is_err_and(|e| {
@@ -676,7 +703,7 @@ mod test {
     async fn banner_junk() {
         let (pipe1, mut pipe2) = new_test_plumbing();
         let mut cli = TestClient::new(pipe1, Compatibility::Level(1));
-        let cli_fut = cli.run();
+        let cli_fut = cli.run(false);
         pipe2
             .send
             .write_all("qqqqqqqqqqqqqqqqq\n".as_bytes())
@@ -713,7 +740,7 @@ mod test {
         tokio::time::timeout(Duration::from_secs(5), async {
             tokio::join!(
                 async move {
-                    let result = cli.run().await;
+                    let result = cli.run(false).await;
                     assert!(
                         result
                             .as_ref()
@@ -801,7 +828,7 @@ mod test {
             ..Default::default()
         };
         cli.manager.merge_provider(cfg);
-        let cli_fut = cli.run();
+        let cli_fut = cli.run(false);
 
         let mut server = ControlChannel::new(pipe2);
         let mut manager = Manager::without_files(None);
@@ -823,10 +850,14 @@ mod test {
         let (pipe1, pipe2) = new_test_plumbing();
 
         // Force the client to use a weak key (P256)
-        let weak = Credentials::generate_with(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let weak = Credentials::try_from(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut cli = TestClient::new(pipe1, Compatibility::Level(5)).with_credential(weak);
+        println!(
+            "Client using credentials : algorithm {:?}",
+            cli.creds.keypair.as_ref().unwrap().signing_key.algorithm()
+        );
 
-        let cli_fut = cli.run();
+        let cli_fut = cli.run(true);
 
         let mut server = ControlChannel::new(pipe2);
         let mut manager = Manager::without_files(None);
@@ -845,10 +876,9 @@ mod test {
         );
 
         let err = tokio::try_join!(cli_fut, ser_fut).unwrap_err();
-        if let Some(e) = err.downcast_ref::<CertError>() {
-            assert!(matches!(e, CertError::PotentiallyWeakKey(_)));
-        } else {
-            panic!("Unexpected error (expected PotentiallyWeakKey)");
-        }
+        assertables::assert_matches!(
+            err.downcast_ref::<CertError>(),
+            Some(CertError::PotentiallyWeakKey(_))
+        );
     }
 }

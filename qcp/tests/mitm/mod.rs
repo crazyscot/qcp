@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use qcp::protocol::control::OUR_COMPATIBILITY_LEVEL;
 use rustls_pki_types::CertificateDer;
 use tokio::time::timeout;
 
@@ -22,6 +23,12 @@ use qcp::{
     control::create_endpoint,
     protocol::{DataTag, control::CredentialsType},
 };
+
+fn fresh_credentials() -> anyhow::Result<Credentials> {
+    let mut creds = Credentials::new();
+    creds.generate_for(OUR_COMPATIBILITY_LEVEL)?;
+    Ok(creds)
+}
 
 /// This simulates the scenario where either a rogue client attempts to connect to a server,
 /// or there is a Man in the Middle attack going on.
@@ -44,8 +51,8 @@ where
         anyhow::Result<quinn::Connection>,
     ) -> anyhow::Result<()>,
 {
-    let client_credentials = Credentials::generate()?;
-    let server_credentials = Credentials::generate()?;
+    let client_credentials = fresh_credentials()?;
+    let server_credentials = fresh_credentials()?;
     // CLOSURE 1: Mess with the certificates.
     let (cli_cert_messed, srv_cert_messed) =
         modify_certs_fn(&client_credentials, &server_credentials);
@@ -133,7 +140,12 @@ where
 async fn test_x509_ok() {
     // Base case for the scenario. No messing with the certs => all is OK
     run_endpoint_connection(
-        |cli, srv| (cli.certificate().to_owned(), srv.certificate().to_owned()),
+        |cli, srv| {
+            (
+                cli.certificate().unwrap().to_owned(),
+                srv.certificate().unwrap().to_owned(),
+            )
+        },
         |cli_res, srv_res| {
             assert!(cli_res.is_ok());
             assert!(srv_res.is_ok());
@@ -189,8 +201,8 @@ async fn test_client_x509_mismatch() {
     run_endpoint_connection(
         |cli, srv| {
             (
-                replace_certificate(cli.certificate()).into(),
-                srv.certificate().to_owned(),
+                replace_certificate(cli.certificate().unwrap()).into(),
+                srv.certificate().unwrap().to_owned(),
             )
         },
         |cli_res, srv_res| {
@@ -217,8 +229,8 @@ async fn test_server_x509_mismatch() {
     run_endpoint_connection(
         |cli, srv| {
             (
-                cli.certificate().to_owned(),
-                replace_certificate(srv.certificate()).into(),
+                cli.certificate().unwrap().to_owned(),
+                replace_certificate(srv.certificate().unwrap()).into(),
             )
         },
         |cli_res, srv_res| {
@@ -271,7 +283,7 @@ async fn test_rpk_ok() {
 /// This simulates a Man-in-the-Middle attack in either direction,
 /// or an unauthorised client trying to connect to the QCP server endpoint.
 fn replace_rpk() -> CertificateDer<'static> {
-    let creds = Credentials::generate().unwrap();
+    let creds = fresh_credentials().unwrap();
     let rpk = creds.as_raw_public_key().unwrap();
     rpk.cert[0].clone()
 }

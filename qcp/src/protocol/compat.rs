@@ -63,6 +63,7 @@ def_enum!(
         MKDIR_SETMETA_LS => Compatibility::Level(4) => "CreateDirectory, SetMetadata, ListFiles commands",
         PARALLEL_DEGREE => Compatibility::Level(5) => "Parallel Degree attribute",
         SKIP_IF_SAME_SIZE => Compatibility::Level(5) => "SkipIfSameSize attribute",
+        QUANTUM_RESISTANCE => Compatibility::Level(6) => "Support for quantum-resistant cryptographic algorithms",
     }
     // Note: When adding a new compatibility level, don't forget to update OUR_COMPATIBILITY_LEVEL.
 );
@@ -192,5 +193,11 @@ mod test {
         assert!(Compatibility::Level(5).supports(Feature::SKIP_IF_SAME_SIZE));
         assert!(Compatibility::Newer.supports(Feature::SKIP_IF_SAME_SIZE));
         assert!(!Compatibility::Unknown.supports(Feature::SKIP_IF_SAME_SIZE));
+
+        // QUANTUM_RESISTANCE is a Level(6) feature
+        assert!(!Compatibility::Level(5).supports(Feature::QUANTUM_RESISTANCE));
+        assert!(Compatibility::Level(6).supports(Feature::QUANTUM_RESISTANCE));
+        assert!(Compatibility::Newer.supports(Feature::QUANTUM_RESISTANCE));
+        assert!(!Compatibility::Unknown.supports(Feature::QUANTUM_RESISTANCE));
     }
 }

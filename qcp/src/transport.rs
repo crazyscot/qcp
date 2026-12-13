@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(cfg.tx(), 123_456);
 
         // client message
-        let creds = Credentials::generate().unwrap();
+        let creds = Credentials::new_populated();
         let cert = creds.to_tagged_data(OUR_COMPATIBILITY_LEVEL, None).unwrap();
         let cfg_o = mgr.get::<Configuration_Optional>().unwrap();
         let cmsg = ClientMessage::new(
@@ -628,7 +628,7 @@ mod tests {
         let mgr = Manager::without_default(None);
 
         // client message
-        let creds = Credentials::generate().unwrap();
+        let creds = Credentials::new_populated();
         let cert = creds.to_tagged_data(OUR_COMPATIBILITY_LEVEL, None).unwrap();
         let cfg_o = mgr.get::<Configuration_Optional>().unwrap();
         let cmsg = ClientMessage::new(
@@ -666,7 +666,7 @@ mod tests {
         mgr.merge_provider(cfg);
 
         // client message
-        let creds = Credentials::generate().unwrap();
+        let creds = Credentials::new_populated();
         let cert = creds.to_tagged_data(OUR_COMPATIBILITY_LEVEL, None).unwrap();
         let cfg_o = mgr.get::<Configuration_Optional>().unwrap();
         let cmsg = ClientMessage::new(

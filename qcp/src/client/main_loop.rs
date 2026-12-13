@@ -6,7 +6,7 @@ use crate::{
     cli::CliArgs,
     client::progress::SPINNER_TEMPLATE,
     config::{Configuration, Configuration_Optional, Manager},
-    control::{ControlChannel, create, create_endpoint},
+    control::{ClientTestHooks, ControlChannel, create, create_endpoint},
     protocol::{
         FindTag, TaggedData,
         common::{ReceivingStream, SendReceivePair, SendingStream},
@@ -175,7 +175,7 @@ impl Client {
         Ok(Self {
             manager,
             display,
-            credentials: Credentials::generate()?,
+            credentials: Credentials::new(),
             timers: StopwatchChain::default(),
             spinner,
             args,
@@ -341,7 +341,8 @@ impl Client {
             prep_result.remote_address.into(),
         )?;
         let qcp_conn = QcpConnection::try_from(ssh_client)?;
-        self.operate_control_channel(prep_result, qcp_conn).await
+        self.operate_control_channel(prep_result, qcp_conn, false)
+            .await
     }
 
     // this is a testing seam so the behaviour can be tested independently of client_main
@@ -349,16 +350,20 @@ impl Client {
         &mut self,
         prep_result: &PrepResult,
         mut qcp_conn: QcpConnection,
+        force_credentials: bool,
     ) -> Result<(Configuration, QcpConnection), MainLoopError> {
         qcp_conn.server_message = qcp_conn
             .control
             .run_client(
-                &self.credentials,
+                &mut self.credentials,
                 prep_result.remote_address.into(),
                 &mut self.manager,
                 &self.args.client_params,
                 prep_result.direction(),
-                None,
+                Some(ClientTestHooks {
+                    force_compat: None,
+                    force_credentials,
+                }),
             )
             .await
             .map_err(MainLoopError::ControlChannel)?;
@@ -372,6 +377,7 @@ impl Client {
 
         KeyType::security_check_for_remote(
             &qcp_conn.server_message.credentials,
+            "server",
             config.potentially_weak_crypto,
         )?;
         // Are any warnings necessary?
@@ -1182,7 +1188,9 @@ mod test {
     #[cfg(unix)]
     use crate::control::create_fake;
     use crate::protocol::common::SendReceivePair;
-    use crate::protocol::control::{BANNER, ServerGreeting, ServerMessage, ServerMessageV2};
+    use crate::protocol::control::{
+        BANNER, OUR_COMPATIBILITY_LEVEL, ServerGreeting, ServerMessage, ServerMessageV2,
+    };
     use crate::session::factory::TransferPhase;
 
     use crate::session::CommandStats;
@@ -1297,7 +1305,10 @@ mod test {
         let working = Configuration_Optional::default();
         let config = Configuration::system_default().clone();
         let prep_result = uut.prep(&working, Configuration::system_default()).unwrap();
-        let server_cert = crate::util::Credentials::generate().unwrap();
+        uut.credentials
+            .generate_for(OUR_COMPATIBILITY_LEVEL)
+            .unwrap();
+        let server_cert = Credentials::try_from(Credentials::DEFAULT_ALGORITHM).unwrap();
         let server_address_port = (Ipv4Addr::LOCALHOST, 0);
         let level = Compatibility::Level(1);
         assert!(prep_result.full_success);
@@ -1338,8 +1349,8 @@ mod test {
         let compat = Compatibility::Level(1);
         let config = Configuration::system_default();
 
-        let server_creds = Credentials::generate().unwrap();
-        let client_creds = Credentials::generate().unwrap();
+        let server_creds = Credentials::new_populated();
+        let client_creds = Credentials::new_populated();
         let server_cert = server_creds.to_tagged_data(compat, None).unwrap();
         let client_cert = client_creds.to_tagged_data(compat, None).unwrap();
 
@@ -1999,7 +2010,7 @@ mod test {
 
         let chan = create_fake(&server_sends);
         let conn = QcpConnection::try_from(chan).unwrap();
-        uut.operate_control_channel(&prep, conn).await
+        uut.operate_control_channel(&prep, conn, false).await
     }
 
     #[cfg(unix)] // depends on Unix create_fake helper
@@ -2009,7 +2020,7 @@ mod test {
         buf.extend_from_slice(BANNER.as_bytes());
         let server_greet = ServerGreeting::default();
         server_greet.to_writer_framed(&mut buf).unwrap();
-        let creds = Credentials::generate().unwrap();
+        let creds = Credentials::new_populated();
         let msg2 = ServerMessageV2 {
             credentials: creds
                 .to_tagged_data(crate::protocol::control::Compatibility::Level(5), None)
@@ -2033,13 +2044,13 @@ mod test {
 
     #[cfg(unix)] // depends on Unix create_fake helper
     #[tokio::test]
-    async fn test_control_channel_remote_weak_crypto() {
+    async fn test_control_channel_server_weak_crypto() {
         let mut buf = Vec::new();
         buf.extend_from_slice(BANNER.as_bytes());
         let server_greet = ServerGreeting::default();
         server_greet.to_writer_framed(&mut buf).unwrap();
         // P256 keys now trigger the weak crypto check
-        let creds = Credentials::generate_with(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let creds = Credentials::try_from(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let msg2 = ServerMessageV2 {
             credentials: creds
                 .to_tagged_data(crate::protocol::control::Compatibility::Level(5), None)
