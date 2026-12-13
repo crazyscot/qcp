@@ -33,7 +33,8 @@ unstable-test-helpers = ["dep:either"]
 [dependencies]
 anstyle = { workspace = true }
 anyhow = { workspace = true }
-bstr = "1.14.0"
+asn1-rs = { workspace = true }
+bstr = { workspace = true }
 bytes = { workspace = true }
 cfg-if = { workspace = true }
 clap = { workspace = true }

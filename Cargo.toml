@@ -8,7 +8,9 @@ edition = "2024"
 [workspace.dependencies]
 anstyle = { version = "1.0.14", default-features = false }
 anyhow = "1.0.102"
+asn1-rs = "0.7.2"
 assertables = "10.1.0"
+bstr = "1.14.0"
 bytes = "1.11.1"
 cargo_toml = "1.0.0"
 cfg-if = "1.0.4"

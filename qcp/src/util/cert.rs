@@ -4,8 +4,8 @@
 use std::{borrow::Borrow, sync::Arc};
 
 use anyhow::Result;
+use asn1_rs::Oid;
 use quinn::rustls::sign::{CertifiedKey as RustlsCertifiedKey, SigningKey as RustlsSigningKey};
-pub(crate) use rcgen::PKCS_ECDSA_P384_SHA384;
 use rcgen::{
     CertificateParams, CertifiedKey as RcgenCertifiedKey, KeyPair as RcgenKeyPair, PublicKeyData,
 };
@@ -54,8 +54,8 @@ pub struct Credentials {
 }
 
 impl Credentials {
-    /// The default signature algorithm to use for TLS credentials, currently [`PKCS_ECDSA_P384_SHA384`](rcgen::PKCS_ECDSA_P384_SHA384)
-    pub const DEFAULT_ALGORITHM: &'static rcgen::SignatureAlgorithm = &PKCS_ECDSA_P384_SHA384;
+    /// The default signature algorithm to use for TLS credentials, currently [`PKCS_ML_DSA_65`](rcgen::PKCS_ML_DSA_65)
+    pub const DEFAULT_ALGORITHM: &'static rcgen::SignatureAlgorithm = &rcgen::PKCS_ML_DSA_65;
 
     /// Generates a new set of TLS credentials using the default signature algorithm ([`DEFAULT_ALGORITHM`](Credentials::DEFAULT_ALGORITHM))
     pub fn generate() -> Result<Self> {
@@ -156,12 +156,34 @@ impl Credentials {
 }
 
 /// Representation of key types used in certificates
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, derive_more::Display)]
 pub enum KeyType {
     /// Elliptic Curve key with the given key size in bits.
-    EC(usize),
-    // post-quantum to follow
+    #[display("ECDSA-{}", _0)]
+    ECDSA(EcCurve),
+    /// ML-DSA key with the given lattice parameters (e.g. 44, 65, 87)
+    #[display("ML-DSA-{}", _0)]
+    MLDSA(u8),
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, derive_more::Display)]
+pub enum EcCurve {
+    P256,
+    P384,
+    P521,
+    Secp256k1,
+    Unknown,
+}
+
+// NIST ML-DSA OIDs (RFC 9881). x509_parser doesn't currently recognize these OIDs, so we do it ourselves.
+// TODO: Remove once x509_parser recognizes these OIDs.
+const OID_ML_DSA_44: Oid<'static> = asn1_rs::oid!(2.16.840.1.101.3.4.3.17);
+const OID_ML_DSA_65: Oid<'static> = asn1_rs::oid!(2.16.840.1.101.3.4.3.18);
+const OID_ML_DSA_87: Oid<'static> = asn1_rs::oid!(2.16.840.1.101.3.4.3.19);
+const OID_P256: Oid<'static> = asn1_rs::oid!(1.2.840.10045.3.1.7);
+const OID_P384: Oid<'static> = asn1_rs::oid!(1.3.132.0.34);
+const OID_P521: Oid<'static> = asn1_rs::oid!(1.3.132.0.35);
+const OID_SECP256K1: Oid<'static> = asn1_rs::oid!(1.3.132.0.10);
 
 impl TryFrom<&SubjectPublicKeyInfo<'_>> for KeyType {
     type Error = CertError;
@@ -169,7 +191,37 @@ impl TryFrom<&SubjectPublicKeyInfo<'_>> for KeyType {
     fn try_from(spki: &SubjectPublicKeyInfo<'_>) -> Result<Self, Self::Error> {
         match spki.parsed()? {
             // qcp has never supported RSA, DSA or GOST keys
-            x509_parser::public_key::PublicKey::EC(ecpoint) => Ok(KeyType::EC(ecpoint.key_size())),
+            x509_parser::public_key::PublicKey::EC(_point) => {
+                let params = spki
+                    .algorithm
+                    .parameters
+                    .as_ref()
+                    .ok_or_else(|| CertError::InvalidX509("missing EC parameters".into()))?;
+                let oid = params
+                    .as_oid()
+                    .map_err(|e| CertError::InvalidX509(format!("invalid EC curve OID: {e}")))?;
+
+                let curve = match oid {
+                    binding if binding == OID_P256 => EcCurve::P256,
+                    binding if binding == OID_P384 => EcCurve::P384,
+                    binding if binding == OID_P521 => EcCurve::P521,
+                    binding if binding == OID_SECP256K1 => EcCurve::Secp256k1,
+                    _ => EcCurve::Unknown,
+                };
+                // N.B. This does not validate that the given point actually fits the declared curve.
+                Ok(KeyType::ECDSA(curve))
+            }
+            x509_parser::public_key::PublicKey::Unknown(_) => {
+                let pk_oid = &spki.algorithm.algorithm;
+                let raw_pk: &[u8] = &spki.subject_public_key.data;
+                let pk_len = raw_pk.len();
+                match (pk_oid, pk_len) {
+                    (binding, 1312) if *binding == OID_ML_DSA_44 => Ok(KeyType::MLDSA(44)),
+                    (binding, 1952) if *binding == OID_ML_DSA_65 => Ok(KeyType::MLDSA(65)),
+                    (binding, 2592) if *binding == OID_ML_DSA_87 => Ok(KeyType::MLDSA(87)),
+                    _ => Err(CertError::UnsupportedKeyType),
+                }
+            }
             _ => Err(CertError::UnsupportedKeyType),
         }
     }
@@ -223,21 +275,26 @@ impl TryFrom<&TaggedData<CredentialsType>> for KeyType {
 impl KeyType {
     fn security_check_remote(self, potentially_weak_crypto: Deniable) -> Result<(), CertError> {
         match self {
-            KeyType::EC(size) if size / 3 < 128 => match potentially_weak_crypto {
-                Deniable::Allow => {}
-                Deniable::Warn => {
-                    tracing::warn!(
-                        "Remote TLS key is potentially weak (ECDSA, {size} bits). This will become an error in future. The remote should be upgraded."
-                    );
+            KeyType::ECDSA(EcCurve::P256 | EcCurve::Unknown | EcCurve::Secp256k1) => {
+                match potentially_weak_crypto {
+                    Deniable::Allow => {}
+                    Deniable::Warn => {
+                        tracing::warn!(
+                            "Remote TLS key is potentially weak ({self}). This will become an error in future. The remote should be upgraded."
+                        );
+                    }
+                    Deniable::Deny => {
+                        return Err(CertError::PotentiallyWeakKey(format!(
+                            "Remote TLS key is potentially weak ({self}); denying by explicit configuration. The remote should be upgraded."
+                        )));
+                    }
                 }
-                Deniable::Deny => {
-                    return Err(CertError::PotentiallyWeakKey(format!(
-                        "Remote TLS key is potentially weak (ECDSA, {size} bits); denying by explicit configuration. The remote should be upgraded."
-                    )));
-                }
-            },
-            KeyType::EC(_) => {
-                tracing::debug!("Remote key type is {self:?}");
+            }
+            KeyType::ECDSA(_) => {
+                tracing::debug!("Remote key type is {self}");
+            }
+            KeyType::MLDSA(_) => {
+                tracing::debug!("Remote key type is {self}");
             }
         }
         Ok(())

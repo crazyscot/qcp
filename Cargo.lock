@@ -1472,6 +1472,7 @@ version = "0.9.2"
 dependencies = [
  "anstyle",
  "anyhow",
+ "asn1-rs",
  "assertables",
  "bstr",
  "bytes",
