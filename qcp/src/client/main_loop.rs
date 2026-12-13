@@ -192,6 +192,8 @@ impl Client {
     ///
     // Caution: As we are using ProgressBar, anything to be printed to console should use progress.println() !
     pub(crate) async fn run(&mut self) -> anyhow::Result<bool> {
+        use crate::util::crypto::SecurityExt as _;
+
         self.timers.next("Setup");
         let working_config = self
             .manager
@@ -226,6 +228,8 @@ impl Client {
         let connection = self
             .establish_data_channel(&prep_result, &config, &mut qcp_conn)
             .await?;
+        connection.security_check(&config, "server")?;
+
         // Wrap it up so we can share it safely between tasks
         let shared_connection = Arc::new(Mutex::new(connection));
 

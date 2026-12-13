@@ -64,6 +64,7 @@ num-format = { workspace = true }
 num-traits = { workspace = true }
 paste = { workspace = true }
 quinn = { workspace = true, features = ["runtime-tokio"] }
+quinn-proto = { workspace = true, features = ["__rustls-post-quantum-test", "log", "rustls-aws-lc-rs"] }
 rcgen = { workspace = true }
 rustix = { workspace = true, features = ["net", "fs", "process"] }
 rustls = { workspace = true }
@@ -232,6 +233,7 @@ depends = "$auto,debconf"
 [package.metadata.cargo-machete]
 ignored = [
   "cfg_aliases", # used by build.rs
+  "quinn-proto", # temporary feature override
   "x509-cert", # used by tests
 ]
 

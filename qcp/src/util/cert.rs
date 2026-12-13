@@ -10,10 +10,13 @@ use rcgen::{
 use rustls::crypto::aws_lc_rs as provider;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
-use crate::protocol::{
-    DataTag as _, TaggedData,
-    compat::Feature,
-    control::{Compatibility, CredentialsType},
+use crate::{
+    protocol::{
+        DataTag as _, TaggedData,
+        compat::Feature,
+        control::{Compatibility, CredentialsType},
+    },
+    util::crypto::KeyType,
 };
 
 /// Error handling for certificate-related operations

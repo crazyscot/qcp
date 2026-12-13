@@ -1,13 +1,15 @@
 //! Cryptographic utility functions and types used throughout the project
 
-use crate::config::structure::Deniable;
 use crate::protocol::TaggedData;
 use crate::protocol::control::CredentialsType;
 use crate::util::cert::CertError;
+use crate::{Configuration, config::structure::Deniable};
 use asn1_rs::Oid;
 use derive_more::Debug;
 use rcgen::SignatureAlgorithm;
+use rustls::NamedGroup;
 use rustls_pki_types::{CertificateDer, SubjectPublicKeyInfoDer};
+use tracing::{debug, warn};
 use x509_parser::x509::SubjectPublicKeyInfo;
 
 /// Trait for coherent declarations of cryptographic properties, such as potential weakness and post-quantum security.
@@ -255,6 +257,71 @@ impl KeyType {
         typ.security_check_remote(remote_is, potentially_weak_crypto)
     }
 }
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+/// Newtype wrapping a key exchange group descriptor
+pub struct KXGroup(NamedGroup);
+impl std::fmt::Display for KXGroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0.as_str().unwrap_or("unknown group"))
+    }
+}
+
+impl From<NamedGroup> for KXGroup {
+    fn from(group: NamedGroup) -> Self {
+        KXGroup(group)
+    }
+}
+impl CryptoEvaluation for KXGroup {
+    fn potentially_weak(&self) -> bool {
+        matches!(self.0, NamedGroup::secp256r1 | NamedGroup::X25519)
+    }
+    fn post_quantum_secure(&self) -> bool {
+        self.0.post_quantum_secure()
+    }
+}
+
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum SecurityError {
+    #[error("TLS negotiated potentially weak key exchange group {0}")]
+    WeakKx(KXGroup),
+    #[error("Failed to obtain TLS handshake data")]
+    HandshakeDataUnavailable,
+}
+
+pub(crate) trait SecurityExt {
+    fn security_check(&self, config: &Configuration, remote_is: &str) -> Result<(), SecurityError>;
+}
+
+impl SecurityExt for quinn::Connection {
+    fn security_check(&self, config: &Configuration, remote_is: &str) -> Result<(), SecurityError> {
+        if let Some(hsd) = self.handshake_data()
+            && let Some(hsd) = hsd.downcast_ref::<quinn::crypto::rustls::HandshakeData>()
+        {
+            // TODO: This is going to change in the next release of quinn-proto. HandshakeData will also contain a key_exchange_group and a cipher_suite.
+            // Output (and check) both of them.
+            let kx = KXGroup::from(hsd.negotiated_key_exchange_group);
+            debug!("TLS negotiation result: key exchange group {kx}");
+
+            if kx.potentially_weak() {
+                match config.potentially_weak_crypto {
+                    Deniable::Allow => {}
+                    Deniable::Warn => {
+                        warn!("{}", SecurityError::WeakKx(kx));
+                    }
+                    Deniable::Deny => {
+                        return Err(SecurityError::WeakKx(kx));
+                    }
+                }
+            }
+        } else {
+            return Err(SecurityError::HandshakeDataUnavailable);
+        }
+
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
