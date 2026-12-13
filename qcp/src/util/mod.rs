@@ -10,7 +10,9 @@ mod dns;
 pub(crate) use dns::lookup_host_by_family;
 
 mod cert;
-pub use cert::{CertError, Credentials, KeyType};
+pub use cert::{CertError, Credentials};
+
+pub mod crypto;
 
 mod file_ext;
 pub(crate) use file_ext::FileExt;

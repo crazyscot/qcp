@@ -26,7 +26,7 @@ use crate::protocol::control::{
     ServerGreeting, ServerMessage, ServerMessage2Attributes, ServerMessageV2,
 };
 use crate::transport::combine_bandwidth_configurations;
-use crate::util::{Credentials, KeyType, TimeFormat, TracingSetupFn};
+use crate::util::{Credentials, TimeFormat, TracingSetupFn, crypto::KeyType};
 
 #[cfg(test)]
 use mockall::{automock, predicate::*};

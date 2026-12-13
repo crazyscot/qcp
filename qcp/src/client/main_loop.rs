@@ -16,7 +16,9 @@ use crate::{
     },
     session::{self, CommandStats, RequestResult, factory::TransferPhase},
     util::{
-        Credentials, KeyType, lookup_host_by_family,
+        Credentials,
+        crypto::KeyType,
+        lookup_host_by_family,
         path::{add_pathsep_if_needed, check_untrusted_path},
         process::{ProcessWrapError, ProcessWrapper},
         stats::format_rate,
