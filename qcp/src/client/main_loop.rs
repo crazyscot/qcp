@@ -59,7 +59,7 @@ pub(crate) enum MainLoopError {
     #[error("{1}: {0}")]
     ConfigFile(crate::config::ssh::ConfigFileError, &'static str),
     #[error(transparent)]
-    CertError(#[from] crate::util::CertError),
+    SecurityError(#[from] crate::util::crypto::SecurityError),
 
     #[error(transparent)] // TODO, someday: make this an error enum
     ControlChannel(anyhow::Error),
@@ -384,7 +384,7 @@ impl Client {
         KeyType::security_check_for_remote(
             &qcp_conn.server_message.credentials,
             "server",
-            config.potentially_weak_crypto,
+            &config,
         )?;
         // Are any warnings necessary?
         macro_rules! config_check {
@@ -1200,8 +1200,8 @@ mod test {
     use crate::session::factory::TransferPhase;
 
     use crate::session::CommandStats;
-    use crate::util::CertError::PotentiallyWeakKey;
     use crate::util::Credentials;
+    use crate::util::crypto::SecurityError;
     use crate::{
         Configuration, CopyJobSpec, FileSpec, Parameters,
         client::main_loop::Client,
@@ -2086,7 +2086,7 @@ mod test {
 
         let res = run_testing_control_channel(buf, mod_fn).await;
         match res {
-            Err(MainLoopError::CertError(PotentiallyWeakKey(_))) => (),
+            Err(MainLoopError::SecurityError(SecurityError::PotentiallyWeakKey(_, _))) => (),
             _ => panic!(
                 "Expected PotentiallyWeakKey error, got {:?}",
                 res.map(|_| ())

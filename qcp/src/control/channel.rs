@@ -13,7 +13,6 @@ use tokio::time::timeout;
 use tracing::{Instrument as _, debug, error, info, trace, warn};
 
 use crate::client::Parameters;
-use crate::config::structure::Deniable;
 use crate::config::{Configuration, Configuration_Optional, Manager};
 use crate::control::create_endpoint;
 use crate::protocol::FindTag as _;
@@ -455,14 +454,11 @@ impl<S: SendingStream + 'static, R: ReceivingStream + 'static> ControlChannelSer
         // PHASE 3A: Read client message
         let message2 = self.server_read_client_message().await?;
 
-        KeyType::security_check_for_remote(
-            &message2.credentials,
-            "client",
-            manager.get_config_field::<Deniable>(
-                "potentially_weak_crypto",
-                Some(Configuration::system_default().potentially_weak_crypto),
-            )?,
-        )?;
+        let mut temp_mgr = manager.clone();
+        temp_mgr.apply_system_default();
+        let temp_config = &temp_mgr.get::<Configuration>()?;
+
+        KeyType::security_check_for_remote(&message2.credentials, "client", temp_config)?;
 
         // PHASE 3B: Process client message
         debug!("using {:?}", message2.connection_type,);
@@ -570,7 +566,7 @@ mod test {
             },
             test_helpers::new_test_plumbing,
         },
-        util::{CertError, Credentials, PortRange, TimeFormat},
+        util::{Credentials, PortRange, TimeFormat, crypto::SecurityError},
     };
     use anyhow::Result;
     use pretty_assertions::assert_eq;
@@ -877,8 +873,8 @@ mod test {
 
         let err = tokio::try_join!(cli_fut, ser_fut).unwrap_err();
         assertables::assert_matches!(
-            err.downcast_ref::<CertError>(),
-            Some(CertError::PotentiallyWeakKey(_))
+            err.downcast_ref::<SecurityError>(),
+            Some(SecurityError::PotentiallyWeakKey(_, _))
         );
     }
 }
