@@ -312,13 +312,17 @@ mod tests {
     #[test]
     fn test_security_check_unsupported_algorithms() {
         let deny = &config_wc_wrap(Deniable::Deny);
-        for alg in [
+        for (i, alg) in [
             &rcgen::PKCS_RSA_SHA256,
             &rcgen::PKCS_RSA_SHA384,
             &rcgen::PKCS_RSA_SHA512,
             &rcgen::PKCS_ED25519,
-        ] {
-            let creds = Credentials::try_from(alg).unwrap();
+        ]
+        .iter()
+        .enumerate()
+        {
+            println!("Test case {i}: {alg:?}");
+            let creds = Credentials::try_from(*alg).unwrap();
             let tagged = creds.to_tagged_data(Compatibility::Level(5), None).unwrap();
             let err = KeyType::security_check_for_remote(&tagged, "test remote", deny).unwrap_err();
             assertables::assert_matches!(
