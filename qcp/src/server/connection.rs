@@ -8,6 +8,7 @@ use crate::{
         common::{ReceivingStream as QcpRS, SendReceivePair, SendingStream as QcpSS},
         control::Compatibility,
     },
+    util::crypto::SecurityExt,
 };
 
 use quinn::ConnectionStats;
@@ -45,11 +46,16 @@ pub(super) async fn handle_incoming(
     handle_inner(i.await?, compat, config).await
 }
 
-async fn handle_inner<SS: QcpSS + 'static, RS: QcpRS + 'static, C: Connection<SS, RS>>(
+async fn handle_inner<
+    SS: QcpSS + 'static,
+    RS: QcpRS + 'static,
+    C: Connection<SS, RS> + SecurityExt,
+>(
     connection: C,
     compat: Compatibility,
     config: &Configuration,
 ) -> anyhow::Result<ConnectionStats> {
+    connection.security_check(config, "client")?;
     debug!(
         "accepted QUIC connection from {}",
         connection.remote_address()
@@ -93,6 +99,8 @@ mod tests {
     use std::net::{Ipv4Addr, SocketAddrV4};
 
     use crate::Configuration;
+    use crate::server::connection::SecurityExt;
+    use crate::util::crypto::SecurityError;
     use crate::{protocol::control::Compatibility, server::connection::handle_inner};
 
     use super::Connection;
@@ -143,6 +151,15 @@ mod tests {
 
         fn remote_address(&self) -> std::net::SocketAddr {
             SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8765).into()
+        }
+    }
+    impl SecurityExt for MockConnection {
+        fn security_check(
+            &self,
+            _config: &Configuration,
+            _remote_is: &str,
+        ) -> Result<(), SecurityError> {
+            Ok(())
         }
     }
 
