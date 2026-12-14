@@ -3,22 +3,26 @@
 use std::sync::Arc;
 
 use crate::protocol::TaggedData;
+use crate::protocol::compat::Feature;
 use crate::protocol::control::{Compatibility, CredentialsType};
 use crate::util::cert::CertError;
 use crate::{Configuration, config::structure::Deniable};
 use asn1_rs::Oid;
 use cfg_if::cfg_if;
 use derive_more::Debug;
-use provider::cipher_suite::{
+use provider::{
     /* from the rustls::crypto import */
-    TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384, TLS13_CHACHA20_POLY1305_SHA256,
+    cipher_suite::{
+        TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384, TLS13_CHACHA20_POLY1305_SHA256,
+    },
 };
 use quinn::crypto::rustls::HandshakeData;
 use rcgen::SignatureAlgorithm;
 use rustls::NamedGroup;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{
-    WebPkiSupportedAlgorithms, aws_lc_rs as provider, verify_tls13_signature_with_raw_key,
+    SupportedKxGroup, WebPkiSupportedAlgorithms, aws_lc_rs as provider,
+    verify_tls13_signature_with_raw_key,
 };
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{
@@ -201,6 +205,10 @@ impl CryptoEvaluation for KXGroup {
         matches!(self.0, NamedGroup::secp256r1 | NamedGroup::X25519)
     }
     fn post_quantum_secure(&self) -> bool {
+        // TEMPORARY: work around bug in rustls 0.23.49
+        if matches!(self.0, NamedGroup::secp384r1MLKEM1024) {
+            return true;
+        }
         self.0.post_quantum_secure()
     }
 }
@@ -667,24 +675,62 @@ pub fn cpu_supports_aes() -> bool {
 
 pub(crate) fn rustls_provider(
     config: &Configuration,
-    _compat: Compatibility,
+    compat: Compatibility,
 ) -> Arc<rustls::crypto::CryptoProvider> {
     let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+
+    // Cipher suite selection
     provider.cipher_suites = select_cipher_suites(config.aes256).to_vec();
+
+    // Key exchange group selection
+    if compat.supports(Feature::QUANTUM_RESISTANCE) {
+        // We know that the other end can support quantum-resistant key exchange,
+        // so we can safely replace the list with our preferred set.
+        // (We still use a set, to allow for negotiation: in future we might reduce the set,
+        // or add options for regulatory compliance that are more restrictive.)
+        provider.kx_groups.clear();
+        for kx in POST_QUANTUM_KX_GROUPS {
+            provider.kx_groups.push(*kx);
+        }
+    } else {
+        // The remote is an older version of qcp without post-quantum support.
+        // As of Dec 2026, 256-bit EC groups are considered potentially weak, so strip them out.
+        //
+        // Previous versions of qcp supported secp384r1, so this lets us stay compatible while
+        // remaining plausibly (albeit not post-quantum) secure.
+        provider
+            .kx_groups
+            .retain(|kx| !KXGroup::from(kx.name()).potentially_weak());
+    }
     Arc::new(provider)
 }
+
+/// For best security, we prefer to hedge with the hybrid key exchange groups that combine classical
+/// and post-quantum algorithms.
+/// We support pure post-quantum key exchange groups as well, in case the remote does not like the hybrids.
+///
+/// This list is in decreasing order of preference.
+static POST_QUANTUM_KX_GROUPS: &[&dyn SupportedKxGroup] = &[
+    provider::kx_group::SECP384R1MLKEM1024,
+    // SECP256R1MLKEM768 is not on this list, as the classical curve is considered potentially weak.
+    provider::kx_group::MLKEM768,
+    provider::kx_group::MLKEM1024,
+];
 
 // TESTS -----------------------------------------------------------------
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod test {
-    use rustls::NamedGroup;
+    use rustls::{NamedGroup, crypto::SupportedKxGroup};
 
     use super::CryptoEvaluation as _;
-    use crate::util::{
-        CertError,
-        crypto::{EcCurve, KXGroup, KeyType, MLDSAParams, select_cipher_suites},
+    use crate::{
+        protocol::{compat::Feature, control::Compatibility},
+        util::{
+            CertError,
+            crypto::{EcCurve, KXGroup, KeyType, MLDSAParams, select_cipher_suites},
+        },
     };
 
     #[test]
@@ -755,5 +801,59 @@ mod test {
         assert!(unforced.contains(&super::TLS13_AES_256_GCM_SHA384));
         assert!(unforced.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
         assert!(unforced.contains(&super::TLS13_AES_128_GCM_SHA256));
+    }
+
+    fn print_groups(what: &str, groups: &[&'static (dyn SupportedKxGroup + 'static)]) {
+        let mut first = true;
+        print!("{what}");
+        for group in groups {
+            print!(
+                "{comma}{:?}",
+                group.name(),
+                comma = if first { "" } else { ", " }
+            );
+            first = false;
+        }
+        println!();
+    }
+
+    #[test]
+    fn test_crypto_provider_kx_groups() {
+        let config = crate::Configuration::system_default();
+        let pre_q_level = Compatibility::Level(5);
+        assert!(!pre_q_level.supports(Feature::QUANTUM_RESISTANCE));
+        let pre_q = super::rustls_provider(config, pre_q_level);
+        print_groups("pre_q: ", &pre_q.kx_groups);
+        assert!(
+            !pre_q
+                .kx_groups
+                .iter()
+                .any(|g| KXGroup::from(g.name()).potentially_weak())
+        );
+
+        let post_q_level = Compatibility::Level(6);
+        assert!(post_q_level.supports(Feature::QUANTUM_RESISTANCE));
+        let post_q = super::rustls_provider(config, post_q_level);
+        print_groups("post_q: ", &post_q.kx_groups);
+        assert!(
+            !post_q
+                .kx_groups
+                .iter()
+                .any(|g| KXGroup::from(g.name()).potentially_weak())
+        );
+        for g in &post_q.kx_groups {
+            let name = g.name();
+            let kxg = KXGroup::from(g.name());
+            println!(
+                "group {name:?}: kxg {kxg}, pq {}",
+                kxg.post_quantum_secure()
+            );
+        }
+        assert!(
+            post_q
+                .kx_groups
+                .iter()
+                .all(|g| KXGroup::from(g.name()).post_quantum_secure())
+        );
     }
 }
