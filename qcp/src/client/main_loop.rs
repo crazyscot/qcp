@@ -59,7 +59,7 @@ pub(crate) enum MainLoopError {
     #[error("{1}: {0}")]
     ConfigFile(crate::config::ssh::ConfigFileError, &'static str),
     #[error(transparent)]
-    SecurityError(#[from] crate::util::crypto::SecurityError),
+    Security(#[from] crate::util::crypto::SecurityError),
 
     #[error(transparent)] // TODO, someday: make this an error enum
     ControlChannel(anyhow::Error),
@@ -1200,8 +1200,8 @@ mod test {
     use crate::session::factory::TransferPhase;
 
     use crate::session::CommandStats;
-    use crate::util::Credentials;
-    use crate::util::crypto::SecurityError;
+    use crate::util::crypto::SecurityErrorInternal;
+    use crate::util::{Credentials, SecurityError};
     use crate::{
         Configuration, CopyJobSpec, FileSpec, Parameters,
         client::main_loop::Client,
@@ -2086,7 +2086,9 @@ mod test {
 
         let res = run_testing_control_channel(buf, mod_fn).await;
         match res {
-            Err(MainLoopError::SecurityError(SecurityError::PotentiallyWeakKey(_, _))) => (),
+            Err(MainLoopError::Security(SecurityError(
+                SecurityErrorInternal::PotentiallyWeakKey(_, _),
+            ))) => (),
             _ => panic!(
                 "Expected PotentiallyWeakKey error, got {:?}",
                 res.map(|_| ())

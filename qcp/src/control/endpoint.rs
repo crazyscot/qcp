@@ -3,15 +3,18 @@
 
 use crate::{
     config::Configuration,
-    control::crypto::{
-        SimpleRpkClientCertVerifier, SimpleRpkServerCertVerifier, ignore_client_order,
-    },
     protocol::{
         TaggedData,
         control::{Compatibility, ConnectionType, CredentialsType},
     },
     transport::ThroughputMode,
-    util::{self, Credentials},
+    util::{
+        self, Credentials,
+        crypto::{
+            SimpleRpkClientCertVerifier, SimpleRpkServerCertVerifier, ignore_client_order,
+            rustls_provider,
+        },
+    },
 };
 
 use anyhow::Result;
@@ -42,6 +45,7 @@ use tracing::{Level, debug, span, trace, warn};
 /// * `credentials` are generated locally.
 /// * `peer_cert` comes from the control channel server message.
 /// * `destination` is the server's address (port from the control channel server message).
+/// * `compat` is the QCP compatibility level to use.
 pub fn create_endpoint(
     our_creds: &Credentials,
     peer_cert: &TaggedData<CredentialsType>,
@@ -111,9 +115,7 @@ fn server_config(
         anyhow::bail!("Missing peer credentials");
     };
 
-    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
-    provider.cipher_suites = crate::control::crypto::select_cipher_suites(config.aes256).to_vec();
-    let provider = Arc::new(provider);
+    let provider = rustls_provider(config, compat);
     debug!("Using cipher suites {:?}", provider.cipher_suites);
 
     let verifier: Arc<dyn ClientCertVerifier> = match peer_cert.tag() {
@@ -183,9 +185,7 @@ fn client_config(
         anyhow::bail!("Missing peer credentials");
     };
 
-    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
-    provider.cipher_suites = crate::control::crypto::select_cipher_suites(config.aes256).to_vec();
-    let provider = Arc::new(provider);
+    let provider = rustls_provider(config, compat);
 
     let builder = match peer_cert.tag() {
         Some(CredentialsType::X509) => {

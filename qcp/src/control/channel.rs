@@ -566,7 +566,7 @@ mod test {
             },
             test_helpers::new_test_plumbing,
         },
-        util::{Credentials, PortRange, TimeFormat, crypto::SecurityError},
+        util::{Credentials, PortRange, SecurityError, TimeFormat, crypto::SecurityErrorInternal},
     };
     use anyhow::Result;
     use pretty_assertions::assert_eq;
@@ -874,7 +874,10 @@ mod test {
         let err = tokio::try_join!(cli_fut, ser_fut).unwrap_err();
         assertables::assert_matches!(
             err.downcast_ref::<SecurityError>(),
-            Some(SecurityError::PotentiallyWeakKey(_, _))
+            Some(SecurityError(SecurityErrorInternal::PotentiallyWeakKey(
+                _,
+                _
+            )))
         );
     }
 }

@@ -241,7 +241,7 @@ mod tests {
         },
         util::{
             CertError, Credentials,
-            crypto::{KeyType, SecurityError},
+            crypto::{KeyType, SecurityErrorInternal},
         },
     };
     #[test]
@@ -328,8 +328,8 @@ mod tests {
             let tagged = creds.to_tagged_data(Compatibility::Level(5), None).unwrap();
             let err = KeyType::security_check_for_remote(&tagged, "test remote", deny).unwrap_err();
             assertables::assert_matches!(
-                err,
-                SecurityError::CertError(CertError::UnsupportedKeyType)
+                err.0,
+                SecurityErrorInternal::CertError(CertError::UnsupportedKeyType)
             );
         }
     }

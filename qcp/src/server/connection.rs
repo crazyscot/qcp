@@ -94,13 +94,15 @@ async fn handle_inner<
 }
 
 #[cfg(test)]
+/// Re-export the mock connection for test use and so the crypto module can declare it as implementing the `Sealed` trait
+pub(crate) use tests::MockConnection;
+
+#[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use std::net::{Ipv4Addr, SocketAddrV4};
 
     use crate::Configuration;
-    use crate::server::connection::SecurityExt;
-    use crate::util::crypto::SecurityError;
     use crate::{protocol::control::Compatibility, server::connection::handle_inner};
 
     use super::Connection;
@@ -110,7 +112,7 @@ mod tests {
     use tokio_test::io::{Builder, Mock};
 
     #[derive(Default)]
-    struct MockConnection {
+    pub(crate) struct MockConnection {
         err: Option<quinn::ConnectionError>,
         ok_count: tokio::sync::Mutex<u32>,
     }
@@ -151,15 +153,6 @@ mod tests {
 
         fn remote_address(&self) -> std::net::SocketAddr {
             SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8765).into()
-        }
-    }
-    impl SecurityExt for MockConnection {
-        fn security_check(
-            &self,
-            _config: &Configuration,
-            _remote_is: &str,
-        ) -> Result<(), SecurityError> {
-            Ok(())
         }
     }
 
