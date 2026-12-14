@@ -15,6 +15,9 @@ use tokio::time::timeout;
 use tracing::{debug, error, info, trace, warn};
 
 mod connection;
+#[cfg(test)]
+// MockConnection is exported so the crypto crate can declare SecurityExt for it
+pub(crate) use connection::MockConnection;
 mod connection_info;
 use connection_info::parse_ssh_env;
 mod stream;

@@ -94,7 +94,7 @@
 //! * If neither of those rules apply, we weakly prefer AES128 (cipher suite `TLS13_AES_128_GCM_SHA256`) but will use either of the others
 //!   if the server prefers it.
 //!
-//! See [crate::control::crypto::select_cipher_suites] for more details.
+//! See [crate::util::crypto::select_cipher_suites] for more details.
 //!
 //! ## Prior Art
 //!

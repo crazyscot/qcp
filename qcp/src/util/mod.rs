@@ -13,6 +13,8 @@ mod cert;
 pub use cert::{CertError, Credentials};
 
 pub mod crypto;
+#[cfg(test)]
+pub(crate) use crypto::SecurityError;
 
 mod file_ext;
 pub(crate) use file_ext::FileExt;

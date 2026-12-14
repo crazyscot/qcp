@@ -2,7 +2,6 @@
 // (c) 2025 Ross Younger
 
 mod channel;
-pub mod crypto;
 mod endpoint;
 mod ssh_process;
 

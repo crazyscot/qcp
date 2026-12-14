@@ -1,30 +1,45 @@
 //! Cryptographic utility functions and types used throughout the project
 
+use std::sync::Arc;
+
 use crate::protocol::TaggedData;
-use crate::protocol::control::CredentialsType;
+use crate::protocol::control::{Compatibility, CredentialsType};
 use crate::util::cert::CertError;
 use crate::{Configuration, config::structure::Deniable};
 use asn1_rs::Oid;
+use cfg_if::cfg_if;
 use derive_more::Debug;
+use provider::cipher_suite::{
+    /* from the rustls::crypto import */
+    TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384, TLS13_CHACHA20_POLY1305_SHA256,
+};
+use quinn::crypto::rustls::HandshakeData;
 use rcgen::SignatureAlgorithm;
 use rustls::NamedGroup;
-use rustls_pki_types::{CertificateDer, SubjectPublicKeyInfoDer};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{
+    WebPkiSupportedAlgorithms, aws_lc_rs as provider, verify_tls13_signature_with_raw_key,
+};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::{
+    CertificateError, DigitallySignedStruct, DistinguishedName, Error as RustlsError,
+    PeerIncompatible, SignatureScheme, SupportedCipherSuite,
+};
+use rustls_pki_types::{CertificateDer, ServerName, SubjectPublicKeyInfoDer, UnixTime};
 use tracing::{debug, warn};
 use x509_parser::x509::SubjectPublicKeyInfo;
 
-/// Trait for coherent declarations of cryptographic properties, such as potential weakness and post-quantum security.
-pub trait CryptoEvaluation {
-    /// Whether the cryptographic primitive is considered potentially weak from a classical (non-quantum) cryptanalysis point of view.
-    #[must_use]
-    fn potentially_weak(&self) -> bool;
-
-    /// Whether the cryptographic primitive is believed to be secure against a quantum computer.
-    #[must_use]
-    fn post_quantum_secure(&self) -> bool;
-}
+// ERROR HANDLING --------------------------------------------------------
 
 #[derive(thiserror::Error, Debug)]
-pub(crate) enum SecurityError {
+#[error(transparent)]
+/// Representation of an error from the cryptography subsystem.
+///
+/// This error is opaque.
+pub struct SecurityError(#[from] pub(crate) SecurityErrorInternal);
+
+#[derive(thiserror::Error, Debug)]
+pub(crate) enum SecurityErrorInternal {
     #[error("{1} TLS negotiated potentially weak key exchange group {0}. It should be upgraded.")]
     WeakKx(KXGroup, &'static str),
     #[error("Failed to obtain TLS handshake data")]
@@ -35,8 +50,35 @@ pub(crate) enum SecurityError {
     CertError(#[from] CertError),
 }
 
-/// Trait implementing security checks for cryptographic users such as TLS connections
-pub(crate) trait SecurityExt {
+// LOCAL TRAITS --------------------------------------------------------
+
+mod private {
+    /// Sealing trait to prevent these traits from being implemented outside of this module
+    pub trait Sealed {}
+}
+
+/// Provides an interface for evaluating cryptographic primitives.
+///
+/// The idea is to provide some consistent, coherent functions.
+///
+/// This is a sealed trait, to reduce the chances of it being accidentally messed up.
+pub trait CryptoEvaluation: private::Sealed {
+    /// Whether the cryptographic primitive is considered potentially weak from a classical (non-quantum) cryptanalysis point of view.
+    #[must_use]
+    fn potentially_weak(&self) -> bool;
+
+    /// Whether the cryptographic primitive is believed to be secure against a quantum computer.
+    #[must_use]
+    fn post_quantum_secure(&self) -> bool;
+}
+
+/// Provides an interface for cryptography users to perform security checks against configured policy.
+///
+/// This is a sealed trait, to reduce the chances of it being accidentally messed up.
+pub trait SecurityExt: private::Sealed {
+    /// Checks security of the structure against the provided configuration.
+    ///
+    /// 'remote_is' should describe what this object is, for diagnostic output. e.g. "server" -> "server used weak key"
     fn security_check(
         &self,
         config: &Configuration,
@@ -44,7 +86,9 @@ pub(crate) trait SecurityExt {
     ) -> Result<(), SecurityError>;
 }
 
-/// Nomenclature for key types used in certificates
+// NOMENCLATURE --------------------------------------------------------
+
+/// Identifies key types used in certificates
 #[derive(Debug, Clone, Copy, derive_more::Display)]
 pub enum KeyType {
     /// Elliptic Curve key with the given key size in bits.
@@ -52,9 +96,10 @@ pub enum KeyType {
     ECDSA(EcCurve),
     /// ML-DSA key with the given lattice parameters (e.g. 44, 65, 87)
     #[display("ML-DSA-{}", _0)]
-    MLDSA(MldsaParams),
+    MLDSA(MLDSAParams),
 }
 
+impl private::Sealed for KeyType {}
 impl CryptoEvaluation for KeyType {
     fn potentially_weak(&self) -> bool {
         match self {
@@ -71,7 +116,7 @@ impl CryptoEvaluation for KeyType {
     }
 }
 
-/// Identification of elliptic curves
+/// Identifies elliptic curves
 #[allow(missing_docs)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, derive_more::Display)]
 pub enum EcCurve {
@@ -82,6 +127,7 @@ pub enum EcCurve {
     Unknown,
 }
 
+impl private::Sealed for EcCurve {}
 impl CryptoEvaluation for EcCurve {
     fn potentially_weak(&self) -> bool {
         match self {
@@ -101,9 +147,9 @@ impl TryFrom<&SignatureAlgorithm> for KeyType {
     fn try_from(value: &SignatureAlgorithm) -> Result<Self, Self::Error> {
         // This is an interim workaround as rcgen's Debug doesn't yet cover all algorithms.
         match value {
-            s if *s == rcgen::PKCS_ML_DSA_44 => Ok(KeyType::MLDSA(MldsaParams::P44)),
-            s if *s == rcgen::PKCS_ML_DSA_65 => Ok(KeyType::MLDSA(MldsaParams::P65)),
-            s if *s == rcgen::PKCS_ML_DSA_87 => Ok(KeyType::MLDSA(MldsaParams::P87)),
+            s if *s == rcgen::PKCS_ML_DSA_44 => Ok(KeyType::MLDSA(MLDSAParams::P44)),
+            s if *s == rcgen::PKCS_ML_DSA_65 => Ok(KeyType::MLDSA(MLDSAParams::P65)),
+            s if *s == rcgen::PKCS_ML_DSA_87 => Ok(KeyType::MLDSA(MLDSAParams::P87)),
             s if *s == rcgen::PKCS_ECDSA_P256_SHA256 => Ok(KeyType::ECDSA(EcCurve::P256)),
             s if *s == rcgen::PKCS_ECDSA_P384_SHA384 => Ok(KeyType::ECDSA(EcCurve::P384)),
             s if *s == rcgen::PKCS_ECDSA_P521_SHA512 => Ok(KeyType::ECDSA(EcCurve::P521)),
@@ -112,10 +158,10 @@ impl TryFrom<&SignatureAlgorithm> for KeyType {
     }
 }
 
-/// Identification of ML-DSA lattice parameters
+/// Identifies ML-DSA lattice parameters
 #[allow(missing_docs)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, derive_more::Display)]
-pub enum MldsaParams {
+pub enum MLDSAParams {
     #[display("44")]
     P44,
     #[display("65")]
@@ -124,7 +170,8 @@ pub enum MldsaParams {
     P87,
 }
 
-impl CryptoEvaluation for MldsaParams {
+impl private::Sealed for MLDSAParams {}
+impl CryptoEvaluation for MLDSAParams {
     fn potentially_weak(&self) -> bool {
         false
     }
@@ -133,6 +180,32 @@ impl CryptoEvaluation for MldsaParams {
         true
     }
 }
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+/// Identifies a key exchange group descriptor
+pub struct KXGroup(NamedGroup);
+impl std::fmt::Display for KXGroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0.as_str().unwrap_or("unknown group"))
+    }
+}
+
+impl From<NamedGroup> for KXGroup {
+    fn from(group: NamedGroup) -> Self {
+        KXGroup(group)
+    }
+}
+impl private::Sealed for KXGroup {}
+impl CryptoEvaluation for KXGroup {
+    fn potentially_weak(&self) -> bool {
+        matches!(self.0, NamedGroup::secp256r1 | NamedGroup::X25519)
+    }
+    fn post_quantum_secure(&self) -> bool {
+        self.0.post_quantum_secure()
+    }
+}
+
+// CONVERSIONS FOR KeyType ---------------------------------------------
 
 // NIST ML-DSA OIDs (RFC 9881). x509_parser doesn't currently recognize these OIDs, so we do it ourselves.
 // TODO: Remove once x509_parser recognizes these OIDs.
@@ -176,13 +249,13 @@ impl TryFrom<&SubjectPublicKeyInfo<'_>> for KeyType {
                 let pk_len = raw_pk.len();
                 match (pk_oid, pk_len) {
                     (binding, 1312) if *binding == OID_ML_DSA_44 => {
-                        Ok(KeyType::MLDSA(MldsaParams::P44))
+                        Ok(KeyType::MLDSA(MLDSAParams::P44))
                     }
                     (binding, 1952) if *binding == OID_ML_DSA_65 => {
-                        Ok(KeyType::MLDSA(MldsaParams::P65))
+                        Ok(KeyType::MLDSA(MLDSAParams::P65))
                     }
                     (binding, 2592) if *binding == OID_ML_DSA_87 => {
-                        Ok(KeyType::MLDSA(MldsaParams::P87))
+                        Ok(KeyType::MLDSA(MLDSAParams::P87))
                     }
                     _ => Err(CertError::UnsupportedKeyType),
                 }
@@ -236,14 +309,13 @@ impl TryFrom<&TaggedData<CredentialsType>> for KeyType {
         }
     }
 }
-
 impl KeyType {
     pub(crate) fn security_check_for_remote(
         peer_cert: &TaggedData<CredentialsType>,
         remote_is: &'static str,
         config: &Configuration,
     ) -> Result<(), SecurityError> {
-        let typ = KeyType::try_from(peer_cert)?;
+        let typ = KeyType::try_from(peer_cert).map_err(SecurityErrorInternal::from)?;
         typ.security_check(config, remote_is)
     }
 }
@@ -263,7 +335,7 @@ impl SecurityExt for KeyType {
                     );
                 }
                 Deniable::Deny => {
-                    return Err(SecurityError::PotentiallyWeakKey(*self, remote_is));
+                    Err(SecurityErrorInternal::PotentiallyWeakKey(*self, remote_is))?;
                 }
             }
         }
@@ -271,29 +343,9 @@ impl SecurityExt for KeyType {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq)]
-/// Newtype wrapping a key exchange group descriptor
-pub struct KXGroup(NamedGroup);
-impl std::fmt::Display for KXGroup {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0.as_str().unwrap_or("unknown group"))
-    }
-}
+// IMPLEMENTATIONS ON FOREIGN TYPES ------------------------------------
 
-impl From<NamedGroup> for KXGroup {
-    fn from(group: NamedGroup) -> Self {
-        KXGroup(group)
-    }
-}
-impl CryptoEvaluation for KXGroup {
-    fn potentially_weak(&self) -> bool {
-        matches!(self.0, NamedGroup::secp256r1 | NamedGroup::X25519)
-    }
-    fn post_quantum_secure(&self) -> bool {
-        self.0.post_quantum_secure()
-    }
-}
-
+impl private::Sealed for quinn::Connection {}
 impl SecurityExt for quinn::Connection {
     fn security_check(
         &self,
@@ -301,7 +353,7 @@ impl SecurityExt for quinn::Connection {
         remote_is: &'static str,
     ) -> Result<(), SecurityError> {
         if let Some(hsd) = self.handshake_data()
-            && let Some(hsd) = hsd.downcast_ref::<quinn::crypto::rustls::HandshakeData>()
+            && let Some(hsd) = hsd.downcast_ref::<HandshakeData>()
         {
             // TODO: This is going to change in the next release of quinn-proto. HandshakeData will also contain a key_exchange_group and a cipher_suite.
             // Output (and check) both of them.
@@ -312,15 +364,15 @@ impl SecurityExt for quinn::Connection {
                 match config.potentially_weak_crypto {
                     Deniable::Allow => {}
                     Deniable::Warn => {
-                        warn!("{}", SecurityError::WeakKx(kx, remote_is));
+                        warn!("{}", SecurityErrorInternal::WeakKx(kx, remote_is));
                     }
                     Deniable::Deny => {
-                        return Err(SecurityError::WeakKx(kx, remote_is));
+                        Err(SecurityErrorInternal::WeakKx(kx, remote_is))?;
                     }
                 }
             }
         } else {
-            return Err(SecurityError::HandshakeDataUnavailable);
+            Err(SecurityErrorInternal::HandshakeDataUnavailable)?;
         }
 
         Ok(())
@@ -328,20 +380,380 @@ impl SecurityExt for quinn::Connection {
 }
 
 #[cfg(test)]
+impl private::Sealed for crate::server::MockConnection {}
+#[cfg(test)]
+impl SecurityExt for crate::server::MockConnection {
+    fn security_check(
+        &self,
+        _config: &Configuration,
+        _remote_is: &str,
+    ) -> Result<(), SecurityError> {
+        Ok(())
+    }
+}
+
+// CERTIFICATE VERIFICATION ------------------------------------------
+
+/// Verifies the tls handshake signature of the client,
+/// and that the client's raw public key is in the list of trusted keys.
+///
+/// Note: when the verifier is used for Raw Public Keys the `CertificateDer` argument to the functions contains the SPKI instead of a X509 Certificate
+///
+// Adapted from rustls/openssl-tests/src/raw_key_openssl_interop.rs
+#[derive(Debug)]
+pub(crate) struct SimpleRpkClientCertVerifier {
+    trusted_spki: Vec<SubjectPublicKeyInfoDer<'static>>,
+    supported_algs: WebPkiSupportedAlgorithms,
+}
+
+impl SimpleRpkClientCertVerifier {
+    pub(crate) fn new(trusted_spki: Vec<SubjectPublicKeyInfoDer<'static>>) -> Self {
+        Self {
+            trusted_spki,
+            supported_algs: provider::default_provider().signature_verification_algorithms,
+        }
+    }
+}
+
+impl ClientCertVerifier for SimpleRpkClientCertVerifier {
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _now: UnixTime,
+    ) -> Result<ClientCertVerified, RustlsError> {
+        let end_entity_as_spki = SubjectPublicKeyInfoDer::from(end_entity.as_ref());
+        if self.trusted_spki.contains(&end_entity_as_spki) {
+            Ok(ClientCertVerified::assertion())
+        } else {
+            Err(RustlsError::InvalidCertificate(
+                CertificateError::UnknownIssuer,
+            ))
+        }
+    }
+
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, RustlsError> {
+        Err(RustlsError::PeerIncompatible(
+            PeerIncompatible::Tls12NotOffered,
+        ))
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+        //input: &SignatureVerificationInput<'_>,
+    ) -> Result<HandshakeSignatureValid, RustlsError> {
+        verify_tls13_signature_with_raw_key(
+            message,
+            &SubjectPublicKeyInfoDer::from(cert.as_ref()),
+            dss,
+            &self.supported_algs,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.supported_algs.supported_schemes()
+    }
+
+    fn requires_raw_public_keys(&self) -> bool {
+        true
+    }
+}
+
+/// Verifies the tls handshake signature of the server,
+/// and that the server's raw public key is in the list of trusted keys.
+///
+/// Note: when the verifier is used for Raw Public Keys the `CertificateDer` argument to the functions contains the SPKI instead of a X509 Certificate
+///
+// Adapted from rustls/openssl-tests/src/raw_key_openssl_interop.rs
+#[derive(Debug)]
+pub(crate) struct SimpleRpkServerCertVerifier {
+    trusted_spki: Vec<SubjectPublicKeyInfoDer<'static>>,
+    supported_algs: WebPkiSupportedAlgorithms,
+}
+
+impl SimpleRpkServerCertVerifier {
+    pub(crate) fn new(trusted_spki: Vec<SubjectPublicKeyInfoDer<'static>>) -> Self {
+        Self {
+            trusted_spki,
+            supported_algs: provider::default_provider().signature_verification_algorithms,
+        }
+    }
+}
+
+impl ServerCertVerifier for SimpleRpkServerCertVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, RustlsError> {
+        let end_entity_as_spki = SubjectPublicKeyInfoDer::from(end_entity.as_ref());
+        if self.trusted_spki.contains(&end_entity_as_spki) {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            Err(RustlsError::InvalidCertificate(
+                CertificateError::UnknownIssuer,
+            ))
+        }
+    }
+
+    #[cfg_attr(coverage_nightly, coverage(off))]
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, RustlsError> {
+        Err(RustlsError::PeerIncompatible(
+            PeerIncompatible::Tls12NotOffered,
+        ))
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, RustlsError> {
+        verify_tls13_signature_with_raw_key(
+            message,
+            &SubjectPublicKeyInfoDer::from(cert.as_ref()),
+            dss,
+            &self.supported_algs,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.supported_algs.supported_schemes()
+    }
+
+    fn requires_raw_public_keys(&self) -> bool {
+        true
+    }
+}
+
+// CIPHER SUITE SELECTION ------------------------------------------------
+
+/// Suite list if the user prefers AES256.
+///
+/// This suite set does not support ChaCha20.
+///
+/// Note that QUIC 1.0 forces the use of AES128 for the Initial Packet, so we cannot turn AES128 off completely.
+/// This means that should a build of qcp be created which does not support AES256, this suite could degrade to AES128.
+/// It is not currently possible to avoid this situation with the current version of the QUIC protocol.
+///
+/// * TLS13_AES_256_GCM_SHA384
+/// * TLS13_AES_128_GCM_SHA256
+pub const CIPHER_SUITES_FORCE_AES256: &[SupportedCipherSuite] =
+    &[TLS13_AES_256_GCM_SHA384, TLS13_AES_128_GCM_SHA256];
+
+// These sets of cipher suite preferences are those used by golang, see
+// https://cs.opensource.google/go/go/+/9d0819b27ca248f9949e7cf6bf7cb9fe7cf574e8:src/crypto/tls/cipher_suites.go;l=342-355
+
+/// The standard cipher suite set, used where the CPU has AES support.
+///
+/// This allows the other side to express a strong preference for ChaCha20.
+///
+/// * TLS13_AES_128_GCM_SHA256
+/// * TLS13_AES_256_GCM_SHA384
+/// * TLS13_CHACHA20_POLY1305_SHA256
+pub const CIPHER_SUITES_DEFAULT: &[SupportedCipherSuite] = &[
+    TLS13_AES_128_GCM_SHA256,
+    TLS13_AES_256_GCM_SHA384,
+    TLS13_CHACHA20_POLY1305_SHA256,
+];
+
+/// Alternative cipher suite set for situations where the CPU does not have internal AES acceleration support,
+/// and we are not configured to force AES256.
+///
+/// This suite prefers ChaCha20 but will use either AES option if required to.
+///
+/// * TLS13_CHACHA20_POLY1305_SHA256
+/// * TLS13_AES_128_GCM_SHA256
+/// * TLS13_AES_256_GCM_SHA384
+pub const CIPHER_SUITES_NO_AES_HW: &[SupportedCipherSuite] = &[
+    TLS13_CHACHA20_POLY1305_SHA256,
+    TLS13_AES_128_GCM_SHA256,
+    TLS13_AES_256_GCM_SHA384,
+];
+
+/// Cipher suite selection logic
+///
+/// Both sides apply this function independently to determine their preference list of cipher suites.
+///
+/// In TLS it is the server that decides which set of preferences wins.
+/// See also [`ignore_client_order`].
+///
+/// |                                    | AES256 configured                            | AES256 not configured                        |
+/// | ---------------------------------- | -------------------------------------------- | -------------------------------------------- |
+/// | **CPU has AES hardware**           | [Force AES256](`CIPHER_SUITES_FORCE_AES256`) | [Default suite](`CIPHER_SUITES_DEFAULT`)     |
+/// | **CPU does NOT have AES hardware** | [Force AES256](`CIPHER_SUITES_FORCE_AES256`) | [Prefer ChaCha20](`CIPHER_SUITES_NO_AES_HW`) |
+///
+pub fn select_cipher_suites(force_aes256: bool) -> &'static [SupportedCipherSuite] {
+    if force_aes256 {
+        debug!(
+            "AES256 cipher suite mode selected: using suites {:?}",
+            CIPHER_SUITES_FORCE_AES256
+        );
+        CIPHER_SUITES_FORCE_AES256
+    } else if cpu_supports_aes() {
+        debug!(
+            "AES hardware support detected, using default TLS1.3 cipher suites {:?}",
+            CIPHER_SUITES_DEFAULT
+        );
+        CIPHER_SUITES_DEFAULT
+    } else {
+        debug!(
+            "No AES support detected on CPU. Selecting alternate TLS1.3 cipher suites {:?}",
+            CIPHER_SUITES_NO_AES_HW
+        );
+        CIPHER_SUITES_NO_AES_HW
+    }
+}
+
+/// Does the server have a strong preference to use its choice of cipher suite?
+///
+/// The server has a strong preference if it is configured to force AES256,
+/// or if it does not have AES hardware support. Otherwise, it is happy to respect
+/// the client's preferences.
+///
+/// For context, in TLS it is always the server side that determines which cipher suite to use.
+/// The [`rustls`](https://docs.rs/rustls/latest/rustls/) implementation allows us to specify
+/// which set of preferences to prioritise; this function provides input to that option.
+#[must_use]
+pub fn ignore_client_order(force_aes256: bool) -> bool {
+    force_aes256 || !cpu_supports_aes()
+}
+
+/// Runtime CPU feature detection logic
+///
+/// This only does anything interesting on the `x86_64` and `aarch64` architectures.
+/// Other architectures are assumed to not support AES.
+///
+/// Note that `aarch64` detection is not well tested and may be OS dependent. As a fallback,
+/// it assumes no support if it can't tell.
+#[must_use]
+pub fn cpu_supports_aes() -> bool {
+    cfg_if! {
+        // These feature detection rules are the same used by golang, see
+        // https://cs.opensource.google/go/go/+/9d0819b27ca248f9949e7cf6bf7cb9fe7cf574e8:src/crypto/tls/cipher_suites.go;l=358-359
+        if #[cfg(target_arch = "x86_64")] {
+            std::arch::is_x86_feature_detected!("aes") && std::arch::is_x86_feature_detected!("pclmulqdq")
+        } else if #[cfg(target_arch = "aarch64")] {
+            std::arch::is_aarch64_feature_detected!("aes") && std::arch::is_aarch64_feature_detected!("pmull")
+        } else {
+            debug!("target arch feature autodetection is not supported on {}; assuming no AES support", std::env::consts::ARCH);
+            false
+        }
+    }
+}
+
+// RUSTLS CRYPTO PROVIDER CONFIGURATION ----------------------------------
+
+pub(crate) fn rustls_provider(
+    config: &Configuration,
+    _compat: Compatibility,
+) -> Arc<rustls::crypto::CryptoProvider> {
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider.cipher_suites = select_cipher_suites(config.aes256).to_vec();
+    Arc::new(provider)
+}
+
+// TESTS -----------------------------------------------------------------
+
+#[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
+mod test {
+    use rustls::NamedGroup;
 
     use super::CryptoEvaluation as _;
-    use crate::util::crypto::{EcCurve, KeyType, MldsaParams};
+    use crate::util::{
+        CertError,
+        crypto::{EcCurve, KXGroup, KeyType, MLDSAParams, select_cipher_suites},
+    };
 
     #[test]
-    fn test_weak_key_types() {
+    fn test_weak_primitives() {
         assert!(KeyType::ECDSA(EcCurve::P256).potentially_weak());
         assert!(KeyType::ECDSA(EcCurve::Secp256k1).potentially_weak());
         assert!(!KeyType::ECDSA(EcCurve::P384).potentially_weak());
         assert!(!KeyType::ECDSA(EcCurve::P521).potentially_weak());
-        assert!(!KeyType::MLDSA(MldsaParams::P44).potentially_weak());
-        assert!(!KeyType::MLDSA(MldsaParams::P65).potentially_weak());
-        assert!(!KeyType::MLDSA(MldsaParams::P87).potentially_weak());
+        assert!(!KeyType::MLDSA(MLDSAParams::P44).potentially_weak());
+        assert!(!KeyType::MLDSA(MLDSAParams::P65).potentially_weak());
+        assert!(!KeyType::MLDSA(MLDSAParams::P87).potentially_weak());
+
+        assert!(KXGroup(NamedGroup::X25519).potentially_weak());
+        assert!(KXGroup(NamedGroup::secp256r1).potentially_weak());
+        assert!(!KXGroup(NamedGroup::X25519MLKEM768).potentially_weak());
+    }
+
+    #[test]
+    fn test_quantum_secure_flag() {
+        assert!(!KeyType::ECDSA(EcCurve::P256).post_quantum_secure());
+        assert!(KeyType::MLDSA(MLDSAParams::P44).post_quantum_secure());
+        assert!(!EcCurve::P256.post_quantum_secure());
+        assert!(!KXGroup(NamedGroup::X25519).post_quantum_secure());
+        assert!(KXGroup(NamedGroup::X25519MLKEM768).post_quantum_secure());
+    }
+
+    #[test]
+    fn test_conversions() {
+        assert_eq!(
+            KXGroup::from(NamedGroup::X25519),
+            KXGroup(NamedGroup::X25519)
+        );
+
+        for (a, _b) in &[
+            (&rcgen::PKCS_ML_DSA_87, KeyType::MLDSA(MLDSAParams::P87)),
+            (&rcgen::PKCS_ML_DSA_65, KeyType::MLDSA(MLDSAParams::P65)),
+            (&rcgen::PKCS_ML_DSA_44, KeyType::MLDSA(MLDSAParams::P44)),
+            (
+                &rcgen::PKCS_ECDSA_P256_SHA256,
+                KeyType::ECDSA(EcCurve::P256),
+            ),
+            (
+                &rcgen::PKCS_ECDSA_P384_SHA384,
+                KeyType::ECDSA(EcCurve::P384),
+            ),
+            (
+                &rcgen::PKCS_ECDSA_P521_SHA512,
+                KeyType::ECDSA(EcCurve::P521),
+            ),
+        ] {
+            assertables::assert_matches!(KeyType::try_from(*a).unwrap(), _b);
+        }
+        assertables::assert_matches!(
+            KeyType::try_from(&rcgen::PKCS_RSA_SHA256).unwrap_err(),
+            CertError::UnsupportedKeyType
+        );
+    }
+
+    #[test]
+    fn test_cipher_suites() {
+        let forced = select_cipher_suites(true);
+        assert!(forced.contains(&super::TLS13_AES_256_GCM_SHA384));
+        assert!(forced.contains(&super::TLS13_AES_128_GCM_SHA256));
+        assert!(!forced.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
+
+        let unforced = select_cipher_suites(false);
+        assert!(unforced.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
+        assert!(unforced.contains(&super::TLS13_AES_256_GCM_SHA384));
+        assert!(unforced.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
+        assert!(unforced.contains(&super::TLS13_AES_128_GCM_SHA256));
     }
 }
