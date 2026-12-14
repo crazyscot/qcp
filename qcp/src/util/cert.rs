@@ -113,21 +113,20 @@ impl Credentials {
         let signing_key = RcgenKeyPair::generate_for(algorithm)?;
         let cert = CertificateParams::new([self.hostname.clone()])?.self_signed(&signing_key)?;
         let keypair = RcgenCertifiedKey { cert, signing_key };
-        tracing::debug!(
-            "Generated local {} ephemeral signing key",
-            KeyType::try_from(keypair.signing_key.algorithm())?,
-        );
         self.keypair = Some(keypair);
         Ok(())
     }
 
     /// Generates a new set of TLS credentials based on the provided remote compatibility level.
     pub fn generate_for(&mut self, compat: Compatibility) -> Result<(), CertError> {
-        if compat.supports(Feature::QUANTUM_RESISTANCE) {
-            self.generate_keypair(Self::DEFAULT_ALGORITHM)?;
+        let alg = if compat.supports(Feature::QUANTUM_RESISTANCE) {
+            Self::DEFAULT_ALGORITHM
         } else {
-            self.generate_keypair(Self::FALLBACK_PRE_QUANTUM)?;
-        }
+            Self::FALLBACK_PRE_QUANTUM
+        };
+        self.generate_keypair(alg)?;
+        let kt = KeyType::try_from(alg)?;
+        tracing::debug!("Generated local ephemeral {kt} signing key");
         Ok(())
     }
 
