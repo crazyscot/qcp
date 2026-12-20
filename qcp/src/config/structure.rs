@@ -538,10 +538,13 @@ CLI options take precedence over the configuration file, which takes precedence 
 
     /// Use only AES256 cipher suites as far as possible
     ///
+    /// DEPRECATED: This option may be removed in future versions.
+    ///
     /// This option is included for those who have a preference to use only AES256-based
     /// algorithms (aka CNSA 2.0). Note this option does not fully disable AES128, which is required for
     /// the QUIC 1.0 Initial Packet.
     #[arg(
+        hide = true,
         long,
         default_missing_value("true"), // to support `--aes256` without a value
         num_args(0..=1),

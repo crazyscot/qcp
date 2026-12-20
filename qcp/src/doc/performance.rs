@@ -42,7 +42,6 @@
 //! If a CPU does not have AES support, you get better performance with the `TLS13_CHACHA20_POLY1305_SHA256` cipher suite.
 //!
 //! Since v0.6, qcp attempts to autodetect the CPU's capabilities and select a cipher suite ordering appropriately.
-//! If you have a requirement to use AES256 as far as possible, you can override this with the `aes256` configuration.
 //!
 //! The following performance data was gathered using qcp on a 1Gbit LAN connection with <1ms ping time:
 //!
