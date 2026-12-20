@@ -132,7 +132,7 @@ fn server_config(
                 peer_cert_data.to_owned(),
             )
             .ok_or(anyhow::anyhow!("failed to parse public key"))?;
-            let ver = Arc::new(SimpleRpkClientCertVerifier::new(vec![spki]));
+            let ver = Arc::new(SimpleRpkClientCertVerifier::new(vec![spki], compat));
             assert!(ver.requires_raw_public_keys());
             ver
         }
@@ -200,7 +200,7 @@ fn client_config(
         }
         Some(CredentialsType::RawPublicKey) => {
             let spki = SubjectPublicKeyInfoDer::from(peer_cert_data.to_owned());
-            let ver = Arc::new(SimpleRpkServerCertVerifier::new(vec![spki]));
+            let ver = Arc::new(SimpleRpkServerCertVerifier::new(vec![spki], compat));
             assert!(ver.requires_raw_public_keys());
             rustls::ClientConfig::builder_with_provider(provider)
                 .with_protocol_versions(&[&TLS13])?

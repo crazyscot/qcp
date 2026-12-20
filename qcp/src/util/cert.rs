@@ -98,8 +98,10 @@ impl Credentials {
     /// This is intended for use in tests.
     #[cfg(test)]
     #[must_use]
-    pub(crate) fn new_populated() -> Self {
-        Self::try_from(Self::DEFAULT_ALGORITHM).unwrap()
+    pub(crate) fn new_populated_for(compat: Compatibility) -> Self {
+        let mut creds = Self::new();
+        creds.generate_for(compat).unwrap();
+        creds
     }
 
     /// Generates a new set of TLS credentials using the specified signature algorithm.
@@ -246,7 +248,9 @@ mod tests {
     };
     #[test]
     fn generate_works() {
-        let _ = super::Credentials::new_populated();
+        let _ = super::Credentials::new_populated_for(Compatibility::Level(5));
+        // level 6 introduced post-quantum support
+        let _ = super::Credentials::new_populated_for(Compatibility::Level(6));
     }
 
     #[test]
@@ -260,9 +264,10 @@ mod tests {
             CredentialsType::X509
         );
 
-        let c = Credentials::new_populated();
+        let compat = Compatibility::Level(1);
+        let c = Credentials::new_populated_for(compat);
         let e = c
-            .to_tagged_data(Compatibility::Level(1), Some(CredentialsType::RawPublicKey))
+            .to_tagged_data(compat, Some(CredentialsType::RawPublicKey))
             .unwrap_err();
         assert_eq!(
             e.to_string(),

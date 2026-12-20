@@ -6,7 +6,6 @@ use std::{
     time::Duration,
 };
 
-use qcp::protocol::control::OUR_COMPATIBILITY_LEVEL;
 use rustls_pki_types::CertificateDer;
 use tokio::time::timeout;
 
@@ -24,9 +23,9 @@ use qcp::{
     protocol::{DataTag, control::CredentialsType},
 };
 
-fn fresh_credentials() -> anyhow::Result<Credentials> {
+fn fresh_credentials(compat: Compatibility) -> anyhow::Result<Credentials> {
     let mut creds = Credentials::new();
-    creds.generate_for(OUR_COMPATIBILITY_LEVEL)?;
+    creds.generate_for(compat)?;
     Ok(creds)
 }
 
@@ -51,8 +50,8 @@ where
         anyhow::Result<quinn::Connection>,
     ) -> anyhow::Result<()>,
 {
-    let client_credentials = fresh_credentials()?;
-    let server_credentials = fresh_credentials()?;
+    let client_credentials = fresh_credentials(compat)?;
+    let server_credentials = fresh_credentials(compat)?;
     // CLOSURE 1: Mess with the certificates.
     let (cli_cert_messed, srv_cert_messed) =
         modify_certs_fn(&client_credentials, &server_credentials);
@@ -147,7 +146,11 @@ async fn test_x509_ok() {
             )
         },
         |cli_res, srv_res| {
-            assert!(cli_res.is_ok());
+            assert!(
+                cli_res
+                    .inspect_err(|e| println!("Client error: {e:?}"))
+                    .is_ok()
+            );
             assert!(srv_res.is_ok());
             Ok(())
         },
@@ -282,8 +285,8 @@ async fn test_rpk_ok() {
 ///
 /// This simulates a Man-in-the-Middle attack in either direction,
 /// or an unauthorised client trying to connect to the QCP server endpoint.
-fn replace_rpk() -> CertificateDer<'static> {
-    let creds = fresh_credentials().unwrap();
+fn replace_rpk(compat: Compatibility) -> CertificateDer<'static> {
+    let creds = fresh_credentials(compat).unwrap();
     let rpk = creds.as_raw_public_key().unwrap();
     rpk.cert[0].clone()
 }
@@ -294,11 +297,12 @@ fn replace_rpk() -> CertificateDer<'static> {
 )]
 #[tokio::test]
 async fn test_client_rpk_mismatch() {
+    let compat = Compatibility::Level(3);
     // mess with the client certificate: client doesn't care, but server refuses it
     run_endpoint_connection(
         |_cli, srv| {
             (
-                replace_rpk(),
+                replace_rpk(compat),
                 srv.as_raw_public_key().unwrap().cert[0].clone(),
             )
         },
@@ -310,7 +314,7 @@ async fn test_client_rpk_mismatch() {
             eprintln!("Server result: {err}");
             Ok(())
         },
-        Compatibility::Level(3),
+        compat,
     )
     .await
     .unwrap();
@@ -322,12 +326,13 @@ async fn test_client_rpk_mismatch() {
 )]
 #[tokio::test]
 async fn test_server_rpk_mismatch() {
+    let compat = Compatibility::Level(3);
     // mess with the server certificate: client refuses to connect AND server reports that the client aborted
     run_endpoint_connection(
         |cli, _srv| {
             (
                 cli.as_raw_public_key().unwrap().cert[0].clone(),
-                replace_rpk(),
+                replace_rpk(compat),
             )
         },
         |cli_res, srv_res| {
@@ -342,7 +347,7 @@ async fn test_server_rpk_mismatch() {
             eprintln!("Server result: {err}");
             Ok(())
         },
-        Compatibility::Level(3),
+        compat,
     )
     .await
     .unwrap();

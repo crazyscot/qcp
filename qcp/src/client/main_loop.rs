@@ -1195,7 +1195,8 @@ mod test {
     use crate::control::create_fake;
     use crate::protocol::common::SendReceivePair;
     use crate::protocol::control::{
-        BANNER, OUR_COMPATIBILITY_LEVEL, ServerGreeting, ServerMessage, ServerMessageV2,
+        BANNER, Compatibility, OUR_COMPATIBILITY_LEVEL, ServerGreeting, ServerMessage,
+        ServerMessageV2,
     };
     use crate::session::factory::TransferPhase;
 
@@ -1355,8 +1356,8 @@ mod test {
         let compat = Compatibility::Level(1);
         let config = Configuration::system_default();
 
-        let server_creds = Credentials::new_populated();
-        let client_creds = Credentials::new_populated();
+        let server_creds = Credentials::new_populated_for(compat);
+        let client_creds = Credentials::new_populated_for(compat);
         let server_cert = server_creds.to_tagged_data(compat, None).unwrap();
         let client_cert = client_creds.to_tagged_data(compat, None).unwrap();
 
@@ -2026,11 +2027,10 @@ mod test {
         buf.extend_from_slice(BANNER.as_bytes());
         let server_greet = ServerGreeting::default();
         server_greet.to_writer_framed(&mut buf).unwrap();
-        let creds = Credentials::new_populated();
+        let compat = Compatibility::Level(5);
+        let creds = Credentials::new_populated_for(compat);
         let msg2 = ServerMessageV2 {
-            credentials: creds
-                .to_tagged_data(crate::protocol::control::Compatibility::Level(5), None)
-                .unwrap(),
+            credentials: creds.to_tagged_data(compat, None).unwrap(),
             ..Default::default()
         };
         let server_msg = ServerMessage::V2(msg2);

@@ -1,6 +1,6 @@
 //! Cryptographic utility functions and types used throughout the project
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use crate::protocol::TaggedData;
 use crate::protocol::compat::Feature;
@@ -417,6 +417,68 @@ impl SecurityExt for crate::server::MockConnection {
 
 // CERTIFICATE VERIFICATION ------------------------------------------
 
+/// Belt and braces: we already check that the client's key matches the credentials
+/// we received over the control channel. This adds a further check that the algorithm
+/// is one that we consider reasonable.
+fn build_supported_algorithms(allowed_schemes: &[SignatureScheme]) -> WebPkiSupportedAlgorithms {
+    let defaults = provider::default_provider().signature_verification_algorithms;
+
+    let mapping: Vec<_> = defaults
+        .mapping
+        .iter()
+        .filter(|(scheme, _)| allowed_schemes.contains(scheme))
+        .map(|(scheme, algorithms)| {
+            // qcp uses TLS 1.3, where only the first algorithm for a
+            // scheme is attempted.
+            (*scheme, &algorithms[..1])
+        })
+        .collect();
+
+    let all: Vec<_> = defaults
+        .all
+        .iter()
+        .copied()
+        .filter(|algorithm| {
+            mapping.iter().any(|(_, algorithms)| {
+                algorithms
+                    .iter()
+                    .any(|candidate| std::ptr::addr_eq(*algorithm, *candidate))
+            })
+        })
+        .collect();
+
+    // We're leaking vectors here intentionally because WebPkiSupportedAlgorithms expects static slices.
+    // We only do it twice at most, so the leak is acceptable.
+    WebPkiSupportedAlgorithms {
+        all: Box::leak(all.into_boxed_slice()),
+        mapping: Box::leak(mapping.into_boxed_slice()),
+    }
+}
+
+static PRE_QUANTUM_ALGORITHMS: LazyLock<WebPkiSupportedAlgorithms> = LazyLock::new(|| {
+    build_supported_algorithms(&[
+        SignatureScheme::ECDSA_NISTP256_SHA256,
+        SignatureScheme::ECDSA_NISTP384_SHA384,
+        SignatureScheme::ECDSA_NISTP521_SHA512,
+    ])
+});
+
+static QUANTUM_RESISTANT_ALGORITHMS: LazyLock<WebPkiSupportedAlgorithms> = LazyLock::new(|| {
+    build_supported_algorithms(&[
+        SignatureScheme::ML_DSA_44,
+        SignatureScheme::ML_DSA_65,
+        SignatureScheme::ML_DSA_87,
+    ])
+});
+
+fn supported_algorithms(compat: Compatibility) -> WebPkiSupportedAlgorithms {
+    if compat.supports(Feature::QUANTUM_RESISTANCE) {
+        *QUANTUM_RESISTANT_ALGORITHMS
+    } else {
+        *PRE_QUANTUM_ALGORITHMS
+    }
+}
+
 /// Verifies the tls handshake signature of the client,
 /// and that the client's raw public key is in the list of trusted keys.
 ///
@@ -430,10 +492,13 @@ pub(crate) struct SimpleRpkClientCertVerifier {
 }
 
 impl SimpleRpkClientCertVerifier {
-    pub(crate) fn new(trusted_spki: Vec<SubjectPublicKeyInfoDer<'static>>) -> Self {
+    pub(crate) fn new(
+        trusted_spki: Vec<SubjectPublicKeyInfoDer<'static>>,
+        compat: Compatibility,
+    ) -> Self {
         Self {
             trusted_spki,
-            supported_algs: provider::default_provider().signature_verification_algorithms,
+            supported_algs: supported_algorithms(compat),
         }
     }
 }
@@ -508,10 +573,13 @@ pub(crate) struct SimpleRpkServerCertVerifier {
 }
 
 impl SimpleRpkServerCertVerifier {
-    pub(crate) fn new(trusted_spki: Vec<SubjectPublicKeyInfoDer<'static>>) -> Self {
+    pub(crate) fn new(
+        trusted_spki: Vec<SubjectPublicKeyInfoDer<'static>>,
+        compat: Compatibility,
+    ) -> Self {
         Self {
             trusted_spki,
-            supported_algs: provider::default_provider().signature_verification_algorithms,
+            supported_algs: supported_algorithms(compat),
         }
     }
 }
@@ -693,6 +761,7 @@ pub(crate) fn rustls_provider(
     compat: Compatibility,
 ) -> Arc<rustls::crypto::CryptoProvider> {
     let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider.signature_verification_algorithms = supported_algorithms(compat);
 
     // Cipher suite selection
     provider.cipher_suites = select_cipher_suites(config.aes256).to_vec();
