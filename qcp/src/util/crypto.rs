@@ -350,11 +350,19 @@ impl SecurityExt for KeyType {
         remote_is: &'static str,
     ) -> Result<(), SecurityError> {
         if self.potentially_weak() {
+            let non_qr = if self.post_quantum_secure() {
+                ""
+            } else {
+                ", not quantum resistant"
+            };
             match config.potentially_weak_crypto {
                 Deniable::Allow => {}
                 Deniable::Warn => {
+                    // If you've seen this message and searched the source code for it, the only proper fix is to upgrade the qcp version at both ends.
+                    // QCP uses ephemeral keys, though you may also need to upgrade your ssh software and configuration.
+                    // You can turn off the warning by configuring `potentially_weak_crypto` to `allow`.
                     tracing::warn!(
-                        "{remote_is} TLS key is potentially weak ({self}). This will become an error in future. The remote should be upgraded."
+                        "{remote_is} TLS key is potentially weak ({self}{non_qr}). This will become an error in future. The {remote_is} should be upgraded."
                     );
                 }
                 Deniable::Deny => {
