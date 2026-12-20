@@ -74,7 +74,9 @@ impl Default for Credentials {
 }
 
 impl Credentials {
-    /// The default signature algorithm to use for TLS credentials, currently [`PKCS_ML_DSA_65`](rcgen::PKCS_ML_DSA_65)
+    /// The default signature algorithm to use for TLS credentials, currently [`PKCS_ML_DSA_65`](rcgen::PKCS_ML_DSA_65).
+    ///
+    /// See [qcp::protocol](crate::protocol#🔑-Security) for more details on cipher suite selection.
     pub const DEFAULT_ALGORITHM: &'static rcgen::SignatureAlgorithm = &rcgen::PKCS_ML_DSA_65;
 
     /// The fallback signature algorithm to use for TLS credentials when the remote does not support the default. Currently [`PKCS_ECDSA_P384_SHA384`](rcgen::PKCS_ECDSA_P384_SHA384).

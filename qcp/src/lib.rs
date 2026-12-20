@@ -59,7 +59,7 @@
 //!     🍎 [OSX](os::osx), 🐧 [Linux & other Unix](os::unix), 🪟 [Windows](os::windows)
 //! * Try it out! Use `qcp` where you would `scp`, e.g. `qcp myfile some-server:some-directory/`
 //! * Browse the tuning options in [Configuration]
-//! * Set up a [config](config) file that tunes for your network connection. (You might find the `--stats` option useful when experimenting.)
+//! * Set up a [config] file that tunes for your network connection. (You might find the `--stats` option useful when experimenting.)
 //!
 //! ## 📖 How it works
 //!
@@ -78,6 +78,8 @@
 //!   However, some particularly complicated ssh config files may be too much for qcp to understand.
 //!   (In particular, `Match` directives are not currently supported.)
 //!   In that case, you can use `--ssh-config` to provide an alternative configuration (or set it in your qcp configuration file).
+//!
+//! Refer to the [cryptography](crate::doc::cryptography) documentation for more detail on the cryptographic algorithms used by qcp, quantum-resistant considerations, and the rationale behind the choices made.
 //!
 //! ## Configuration
 //!

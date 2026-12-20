@@ -803,6 +803,14 @@ pub(crate) fn rustls_provider(
             .kx_groups
             .retain(|kx| !KXGroup::from(kx.name()).potentially_weak());
     }
+    tracing::trace!(
+        "TLS KX groups available: {:?}",
+        provider
+            .kx_groups
+            .iter()
+            .map(|kx| kx.name())
+            .collect::<Vec<_>>()
+    );
     Arc::new(provider)
 }
 

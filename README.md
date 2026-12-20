@@ -12,34 +12,22 @@ high-performance remote file copy utility for long-distance internet connections
 - 🛡️ Similar security to `scp`, using existing, well-known mechanisms
 - 🚀 Better throughput on congested networks
 
-### News
+### 🗞️ News
 
-**Security advisory in versions 0.8.0 through 0.9.1:** Users are recommended to update to version 0.9.2. See [GHSA-4fm8-w3px-6v45](https://github.com/crazyscot/qcp/security/advisories/GHSA-4fm8-w3px-6v45) for details.
+- Users of versions prior to 0.10 are recommended to update to take advantage of quantum-resistant cryptographic algorithms.
+- Users of versions 0.8.0 through 0.9.1 are recommended to update to 0.9.2 or later. See [GHSA-4fm8-w3px-6v45](https://github.com/crazyscot/qcp/security/advisories/GHSA-4fm8-w3px-6v45) for details.
 
-- **0.9**
-  - Configurable parallel transfer degree (`-j`)
-  - Faster recursive remote directory creation for deep trees
-  - `--skip-existing` option
-- **0.8** Added support for multi-source transfers and directory recursion
-- **0.6** Improved TLS performance in some use cases (auto-selected cipher suite, RawPublicKey authentication)
-- **0.5**
-  - The default UDP buffer size is now 4MB. _This may cause warnings until you have updated your sysctl.conf._
-  - New features: `--preserve`; `NewReno` congestion controller; `--list-features` meta feature
-  - New tuning options: UDP buffer size, MTU, packet loss detection thresholds
-- **0.4** Added builds for [OSX](https://docs.rs/qcp/latest/qcp/doc/osx/index.html), [Windows](https://docs.rs/qcp/latest/qcp/doc/windows/index.html) and BSD
-  - New features: Explicit username with `-l <login-name>`; ssh subsystem mode
-- **0.3 was a total compatibility break** with earlier versions.
+Older news has been moved to [NEWS](NEWS.md).
+For a full list of changes, see the [changelog](CHANGELOG.md).
 
-For a full list of changes, see the [changelog].
-
-#### Compatibility
+### Compatibility
 
 The protocol has been designed to be backwards and forwards compatible (since the 0.3 compatibility break).
 
 Binaries which are different versions can interoperate, provided both sides support the required features.
 If you find they can't, or one side crashes, please report a bug.
 
-#### Platform support status
+### Platform support status
 
 At the time of writing, qcp has only been tested with the OpenSSH server and client.
 
@@ -222,7 +210,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 **We also consider a change to be a breaking if a user might have to change something they do,** even if the API remains compatible.
 
 In its initial experimental phase, the major number will be kept at 0.
-Breaking changes will be noted in the [changelog] and will trigger a minor version bump.
+Breaking changes will be noted in the [changelog](CHANGELOG.md) and will trigger a minor version bump.
 
 Since 0.3 the protocol has been designed to be forwards and backwards compatible. In other words any two versions should be able to interoperate, provided they both support the required features.
 
@@ -279,5 +267,4 @@ See also the [issues list].
 [building a configuration]: https://docs.rs/qcp/latest/qcp/config/index.html#building-a-configuration
 [Github sponsorship]: https://github.com/sponsors/crazyscot?frequency=recurring&sponsor=crazyscot
 [BARE]: https://www.ietf.org/archive/id/draft-devault-bare-11.html
-[changelog]: https://github.com/crazyscot/qcp/blob/HEAD/CHANGELOG.md
 [CONTRIBUTING.md]: https://github.com/crazyscot/qcp/blob/HEAD/CONTRIBUTING.md

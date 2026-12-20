@@ -13,10 +13,10 @@
 //!    * qcp uses ssh to connect to the _remote_ machine and start a `qcp --server` process there.
 //!    * We call this link between the two processes the _control channel_.
 //!    * The _remote_ machine is also known as the _server_, in keeping with other communication protocols.
-//! 1. Both sides generate ephemeral TLS keypairs, either as self-signed TLS certificates or RFC7250 raw public keys.
+//! 1. Both sides generate ephemeral TLS keypairs.
 //! 1. The remote machine binds to a UDP port and sets up a [QUIC] _endpoint_.
 //! 1. The two machines exchange messages over the [control] channel containing:
-//!    * cryptographic identities
+//!    * cryptographic identities. Originally these were self-signed X.509 certificates; since qcp 0.6, we use RFC7250 raw public keys if both sides support them.
 //!    * server UDP port
 //!    * bandwidth configuration and any resulting warning
 //! 1. The initiator opens up a QUIC connection to the remote.
@@ -83,18 +83,9 @@
 //! * the random number generators on both endpoints are of sufficient quality
 //! * nobody has perpetrated a software supply chain attack on qcp, ssh, or any of the myriad components they depend on
 //!
-//! ### Note on TLS cipher suite selection
+//! ## 🔑 Cryptography
 //!
-//! QUIC uses TLS 1.3. With TLS 1.3 there is a movement towards automatically selecting cipher suites, taking the cryptographic configuration out of the user's hands.
-//!
-//! As of qcp 0.6, the rustls component which implements TLS does not have any sophisticated logic here, so qcp takes care of it internally.
-//!
-//! * We detect whether the CPU has internal support for AES. If not, we prefer ChaCha20 (cipher suite `TLS13_CHACHA20_POLY1305_SHA256`).
-//! * Either side may set the `aes256` configuration, which selects the `TLS13_AES_256_GCM_SHA384` suite, overriding the CPU detection.
-//! * If neither of those rules apply, we weakly prefer AES128 (cipher suite `TLS13_AES_128_GCM_SHA256`) but will use either of the others
-//!   if the server prefers it.
-//!
-//! See [crate::util::crypto::select_cipher_suites] for more details.
+//! See [doc::cryptography](crate::doc::cryptography).
 //!
 //! ## Prior Art
 //!
