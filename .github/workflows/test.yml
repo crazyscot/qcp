@@ -18,13 +18,14 @@ env:
 
 jobs:
   test:
-    name: ${{ matrix.target }}
+    name: ${{ matrix.display }}
     timeout-minutes: 15
     strategy:
       fail-fast: false # useful for testing
       matrix:
         include:
           - target: x86_64-unknown-linux-musl
+            display: linux-x86_64-musl
             host: ubuntu-24.04
             coverage: true
             cache: true
@@ -39,6 +40,7 @@ jobs:
           #  host: macos-15
 
           - target: aarch64-apple-darwin
+            display: macos-aarch64
             host: macos-15
             cache: true
 
@@ -55,6 +57,7 @@ jobs:
           #- target: x86_64-pc-windows-gnullvm
           #  host: ubuntu-24.04
           - target: x86_64-pc-windows-gnu
+            display: windows-mingw
             host: ubuntu-24.04
             cache: true
             cache-tag: mingw
