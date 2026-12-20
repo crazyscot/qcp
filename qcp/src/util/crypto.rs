@@ -558,6 +558,13 @@ impl ClientCertVerifier for SimpleRpkClientCertVerifier {
     fn requires_raw_public_keys(&self) -> bool {
         true
     }
+    fn offer_client_auth(&self) -> bool {
+        true
+    }
+    fn client_auth_mandatory(&self) -> bool {
+        // this was true by default in rustls, but we'll be explicit about it
+        true
+    }
 }
 
 /// Verifies the tls handshake signature of the server,
