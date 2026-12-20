@@ -236,21 +236,6 @@ inet6: IPv6
 any: Unspecified. qcp will use whatever seems suitable given the target address or the result of DNS lookup
 .RE
 .TP
-\fB\-\-aes256\fR [\fI<BOOL>\fR]
-Use only AES256 cipher suites as far as possible
-
-This option is included for those who have a preference to use only AES256\-based algorithms (aka CNSA 2.0). Note this option does not fully disable AES128, which is required for the QUIC 1.0 Initial Packet.
-.br
-
-.br
-\fIPossible values:\fR
-.RS 14
-.IP \(bu 2
-true
-.IP \(bu 2
-false
-.RE
-.TP
 \fB\-l\fR, \fB\-\-remote\-user\fR \fI<NAME>\fR
 The user on the remote machine to connect as.
 
@@ -315,21 +300,6 @@ false
 Connection timeout for the QUIC endpoints [seconds; default 5]
 
 This needs to be long enough for your network connection, but short enough to provide a timely indication that UDP may be blocked.
-.TP
-\fB\-\-tls\-auth\-type\fR \fI<TYPE>\fR
-Forces the use of a particular TLS authentication type (default: any)
-.br
-
-.br
-\fIPossible values:\fR
-.RS 14
-.IP \(bu 2
-any: No preference. Autodetects based on protocol compatibility
-.IP \(bu 2
-x509: Self\-signed X509 certificate
-.IP \(bu 2
-rawpublickey: Raw (RFC7250) public key
-.RE
 .SH "ADVANCED NETWORK TUNING"
 .TP
 \fB\-\-congestion\fR \fI<ALGORITHM>\fR
@@ -414,6 +384,37 @@ With very high speed connections it may be worth experimenting with larger value
 This setting may be specified directly as a number, or as an SI quantity like `10M` or `256k`. The default is 1MB.
 
 Note that this setting changes only the size of the I/O buffer used to spool data to and from disk. It does not directly affect what appears on the network.
+.SH SECURITY
+.TP
+\fB\-\-potentially\-weak\-crypto\fR \fI<Allow/Warn/Deny>\fR
+How to handle potentially weak cryptographic algorithms
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+allow
+.IP \(bu 2
+warn
+.IP \(bu 2
+deny
+.RE
+.TP
+\fB\-\-tls\-auth\-type\fR \fI<TYPE>\fR
+Forces the use of a particular TLS authentication type (default: any)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+any: No preference. Autodetects based on protocol compatibility
+.IP \(bu 2
+x509: Self\-signed X509 certificate
+.IP \(bu 2
+rawpublickey: Raw (RFC7250) public key
+.RE
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH "EXIT STATUS"

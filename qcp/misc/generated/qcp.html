@@ -648,17 +648,13 @@
   </li>
   <li>
     <p>
-      <code>--aes256 &lt;BOOL&gt;</code> — Use only AES256 cipher suites as far
-      as possible
+      <code>--potentially-weak-crypto &lt;Allow/Warn/Deny&gt;</code> — How to
+      handle potentially weak cryptographic algorithms
     </p>
 
     <p>
-      This option is included for those who have a preference to use only
-      AES256-based algorithms (aka CNSA 2.0). Note this option does not fully
-      disable AES128, which is required for the QUIC 1.0 Initial Packet.
+      Possible values: <code>allow</code>, <code>warn</code>, <code>deny</code>
     </p>
-
-    <p>Possible values: <code>true</code>, <code>false</code></p>
   </li>
   <li>
     <p>
