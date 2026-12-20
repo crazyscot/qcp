@@ -33,6 +33,7 @@ fn main() {
             target_env = "gnu"
         ) },
         msvc: { target_env = "msvc" },
+        fips: { feature = "fips" },
     }
 
     // Tricky!

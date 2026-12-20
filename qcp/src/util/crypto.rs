@@ -427,11 +427,24 @@ impl SecurityExt for crate::server::MockConnection {
 
 // CERTIFICATE VERIFICATION ------------------------------------------
 
+/// Helper function to obtain the default cryptographic provider, taking into account FIPS mode if enabled.
+///
+/// (`aws_ls_rs::default_fips_provider()` is not accessible if you get the feature gate wrong)
+fn default_crypto_provider() -> rustls::crypto::CryptoProvider {
+    cfg_if::cfg_if! {
+        if #[cfg(fips)] {
+            rustls::crypto::default_fips_provider()
+        } else {
+            provider::default_provider()
+        }
+    }
+}
+
 /// Belt and braces: we already check that the client's key matches the credentials
 /// we received over the control channel. This adds a further check that the algorithm
 /// is one that we consider reasonable.
 fn build_supported_algorithms(allowed_schemes: &[SignatureScheme]) -> WebPkiSupportedAlgorithms {
-    let defaults = provider::default_provider().signature_verification_algorithms;
+    let defaults = default_crypto_provider().signature_verification_algorithms;
 
     let mapping: Vec<_> = defaults
         .mapping
@@ -700,37 +713,45 @@ pub const CIPHER_SUITES_NO_AES_HW: &[SupportedCipherSuite] = &[
     TLS13_AES_256_GCM_SHA384,
 ];
 
-/// Cipher suite selection logic
+/// TLS Cipher suite selection logic
 ///
 /// Both sides apply this function independently to determine their preference list of cipher suites.
 ///
-/// In TLS it is the server that decides which set of preferences wins.
+/// If qcp is compiled with the `fips` feature flag, that takes precedence over other considerations.
+///
+/// N.B. In TLS it is the server that decides which set of preferences wins.
 /// See also [`ignore_client_order`].
 ///
-/// |                                    | AES256 configured                            | AES256 not configured                        |
-/// | ---------------------------------- | -------------------------------------------- | -------------------------------------------- |
-/// | **CPU has AES hardware**           | [Force AES256](`CIPHER_SUITES_FORCE_AES256`) | [Default suite](`CIPHER_SUITES_DEFAULT`)     |
-/// | **CPU does NOT have AES hardware** | [Force AES256](`CIPHER_SUITES_FORCE_AES256`) | [Prefer ChaCha20](`CIPHER_SUITES_NO_AES_HW`) |
+/// Since `fips` mode was added, the `Aes256` configuration option has been deprecated.
+/// It may be removed in future versions in favour of a stronger build-time cipher suite selection.
 ///
-pub fn select_cipher_suites(force_aes256: bool) -> &'static [SupportedCipherSuite] {
+/// |                                    | FIPS build         | Non-FIPS build, AES256 configured (deprecated) | Non-FIPS build, AES256 not configured        |
+/// | ---------------------------------- | -----------        | --------------------------------------------   | -------------------------------------------- |
+/// | **CPU has AES hardware**           | _Provider default_ | [Force AES256](`CIPHER_SUITES_FORCE_AES256`)   | [Default suite](`CIPHER_SUITES_DEFAULT`)     |
+/// | **CPU does NOT have AES hardware** | _Provider default_ | [Force AES256](`CIPHER_SUITES_FORCE_AES256`)   | [Prefer ChaCha20](`CIPHER_SUITES_NO_AES_HW`) |
+///
+pub fn select_cipher_suites(provider: &mut rustls::crypto::CryptoProvider, force_aes256: bool) {
+    if cfg!(fips) {
+        return;
+    }
     if force_aes256 {
         debug!(
             "AES256 cipher suite mode selected: using suites {:?}",
             CIPHER_SUITES_FORCE_AES256
         );
-        CIPHER_SUITES_FORCE_AES256
+        provider.cipher_suites = CIPHER_SUITES_FORCE_AES256.to_vec();
     } else if cpu_supports_aes() {
         debug!(
             "AES hardware support detected, using default TLS1.3 cipher suites {:?}",
             CIPHER_SUITES_DEFAULT
         );
-        CIPHER_SUITES_DEFAULT
+        provider.cipher_suites = CIPHER_SUITES_DEFAULT.to_vec();
     } else {
         debug!(
             "No AES support detected on CPU. Selecting alternate TLS1.3 cipher suites {:?}",
             CIPHER_SUITES_NO_AES_HW
         );
-        CIPHER_SUITES_NO_AES_HW
+        provider.cipher_suites = CIPHER_SUITES_NO_AES_HW.to_vec();
     }
 }
 
@@ -773,15 +794,46 @@ pub fn cpu_supports_aes() -> bool {
 
 // RUSTLS CRYPTO PROVIDER CONFIGURATION ----------------------------------
 
+use std::panic::Location;
+
+/// Set to fail an assertion immediately if FIPS mode is enabled and the cryptographic provider is not FIPS compliant.
+/// This is intended for debugging crypto provider setup. It is not intended for production use, though there's nothing stopping you using it if desired.
+#[cfg(fips)]
+const ASSERT_FIPS: bool = true; // false
+
+/// Helper function to reveal the caller's location from within a macro
+#[allow(dead_code)]
+fn panic_with_caller(msg: &str, loc: &Location<'_>) -> ! {
+    // Manually format the macro caller's file and line into the panic message
+    panic!("Panic at {}:{}: {}", loc.file(), loc.line(), msg);
+}
+
+/// Asserts that the given cryptographic provider is FIPS compliant if FIPS mode is enabled.
+/// Panics with a detailed message including the caller's file and line number if the assertion fails.
+macro_rules! assert_fips {
+    ($provider:expr) => {
+        cfg_if::cfg_if! {
+            if #[cfg(fips)] {
+                if ASSERT_FIPS && !$provider.fips() {
+                    panic_with_caller("FIPS mode is configured but cryptographic provider is not FIPS compliant", std::panic::Location::caller());
+                }
+            }
+        }
+    };
+}
+
 pub(crate) fn rustls_provider(
     config: &Configuration,
     compat: Compatibility,
 ) -> Arc<rustls::crypto::CryptoProvider> {
-    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    let mut provider = default_crypto_provider();
+    assert_fips!(provider);
     provider.signature_verification_algorithms = supported_algorithms(compat);
+    assert_fips!(provider);
 
-    // Cipher suite selection
-    provider.cipher_suites = select_cipher_suites(config.aes256).to_vec();
+    // Cipher suite selection. qcp normally allows ChaCha20 for efficiency with older silicon, but in FIPS mode we fall back to the compliant suites.
+    select_cipher_suites(&mut provider, config.aes256);
+    assert_fips!(provider);
 
     // Key exchange group selection
     if compat.supports(Feature::QUANTUM_RESISTANCE) {
@@ -811,6 +863,7 @@ pub(crate) fn rustls_provider(
             .map(|kx| kx.name())
             .collect::<Vec<_>>()
     );
+    assert_fips!(provider);
     Arc::new(provider)
 }
 
@@ -835,10 +888,11 @@ mod test {
 
     use super::CryptoEvaluation as _;
     use crate::{
+        Configuration,
         protocol::{compat::Feature, control::Compatibility},
         util::{
             CertError,
-            crypto::{EcCurve, KXGroup, KeyType, MLDSAParams, select_cipher_suites},
+            crypto::{EcCurve, KXGroup, KeyType, MLDSAParams},
         },
     };
 
@@ -899,17 +953,42 @@ mod test {
     }
 
     #[test]
-    fn test_cipher_suites() {
-        let forced = select_cipher_suites(true);
-        assert!(forced.contains(&super::TLS13_AES_256_GCM_SHA384));
-        assert!(forced.contains(&super::TLS13_AES_128_GCM_SHA256));
-        assert!(!forced.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
+    fn test_cipher_suites_no_force_aes() {
+        let provider = super::rustls_provider(
+            &Configuration {
+                aes256: false,
+                ..crate::Configuration::system_default().clone()
+            },
+            Compatibility::Level(5),
+        );
 
-        let unforced = select_cipher_suites(false);
-        assert!(unforced.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
-        assert!(unforced.contains(&super::TLS13_AES_256_GCM_SHA384));
-        assert!(unforced.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
-        assert!(unforced.contains(&super::TLS13_AES_128_GCM_SHA256));
+        if cfg!(fips) {
+            let result = &provider.cipher_suites;
+            assert!(result.contains(&super::TLS13_AES_256_GCM_SHA384));
+            assert!(result.contains(&super::TLS13_AES_128_GCM_SHA256));
+            assert!(!result.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
+        } else {
+            let result = &provider.cipher_suites;
+            assert!(result.contains(&super::TLS13_AES_256_GCM_SHA384));
+            assert!(result.contains(&super::TLS13_AES_128_GCM_SHA256));
+            assert!(result.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
+        }
+    }
+
+    #[test]
+    fn test_cipher_suites_force_aes() {
+        let provider = super::rustls_provider(
+            &Configuration {
+                aes256: true,
+                ..crate::Configuration::system_default().clone()
+            },
+            Compatibility::Level(5),
+        );
+        // This behaves the same whether FIPS mode is enabled or not.
+        let result = &provider.cipher_suites;
+        assert!(result.contains(&super::TLS13_AES_256_GCM_SHA384));
+        assert!(result.contains(&super::TLS13_AES_128_GCM_SHA256));
+        assert!(!result.contains(&super::TLS13_CHACHA20_POLY1305_SHA256));
     }
 
     fn print_groups(what: &str, groups: &[&'static (dyn SupportedKxGroup + 'static)]) {

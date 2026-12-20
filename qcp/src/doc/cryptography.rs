@@ -79,9 +79,10 @@
 //!
 //! As of qcp 0.6, the rustls component which implements TLS does not have any sophisticated logic here, so qcp takes care of it internally.
 //!
+//! * If the `fips` feature is enabled, the FIPS-compliant cipher suites are used, overriding all other considerations.
 //! * We detect whether the CPU has internal support for AES. If not, we prefer ChaCha20 (cipher suite `TLS13_CHACHA20_POLY1305_SHA256`).
-//! * Either side may set the `aes256` configuration, which selects the `TLS13_AES_256_GCM_SHA384` suite, overriding the CPU detection.
-//! * If neither of those rules apply, we weakly prefer AES128 (cipher suite `TLS13_AES_128_GCM_SHA256`) but will use either of the others
+//! * Either side may set the now-deprecated `aes256` configuration, which prioritises the `TLS13_AES_256_GCM_SHA384` suite, overriding the CPU detection.
+//! * If neither of those rules apply, we weakly prefer AES128 (cipher suite `TLS13_AES_128_GCM_SHA256`) but will happily use either of the others
 //!   if the server prefers it.
 //!
 //! See [`select_cipher_suites()`](crate::util::crypto::select_cipher_suites) for more details.

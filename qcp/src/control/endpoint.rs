@@ -167,6 +167,14 @@ fn server_config(
     let mut tls_config = builder.with_cert_resolver(resolver);
     tls_config.max_early_data_size = u32::MAX;
     tls_config.ignore_client_order = ignore_client_order(config.aes256);
+    if cfg!(feature = "fips") {
+        anyhow::ensure!(
+            tls_config.fips(),
+            "FIPS mode is enabled but server configuration is not FIPS compliant"
+        );
+        debug!("Using FIPS 140-3 compliant crypto provider and configuration");
+    }
+
     let qsc = QuicServerConfig::try_from(tls_config)?;
     let mut server_cfg = QuinnServerConfig::with_crypto(Arc::new(qsc));
     let _ = server_cfg.transport_config(crate::transport::create_config(config, mode, compat)?.0);
@@ -186,7 +194,6 @@ fn client_config(
     };
 
     let provider = rustls_provider(config, compat);
-
     let builder = match peer_cert.tag() {
         Some(CredentialsType::X509) => {
             let mut root_store = RootCertStore::empty();
@@ -228,6 +235,13 @@ fn client_config(
             builder.with_client_cert_resolver(Arc::new(res))
         }
     };
+    if cfg!(feature = "fips") {
+        anyhow::ensure!(
+            tls_config.fips(),
+            "FIPS mode is enabled but client configuration is not FIPS compliant"
+        );
+        debug!("Using FIPS 140-3 compliant crypto provider and configuration");
+    }
 
     let mut client_cfg = QuinnClientConfig::new(Arc::new(QuicClientConfig::try_from(tls_config)?));
     let _ = client_cfg.transport_config(crate::transport::create_config(config, mode, compat)?.0);

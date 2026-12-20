@@ -29,6 +29,8 @@ quinn-log = ["quinn/log"]
 secure-alloc = ["mimalloc/secure"]
 ## Builds test helpers. This is intended only for use by qcp-unsafe-tests.
 unstable-test-helpers = ["dep:either"]
+## Enforce use of FIPS 140-3 approved crypto module. See [notes on FIPS compliance](crate::doc::fips).
+fips = ["rustls/aws_lc_rs", "rustls/fips", "quinn/rustls-aws-lc-rs-fips", "rcgen/fips"]
 
 [dependencies]
 anstyle = { workspace = true }
