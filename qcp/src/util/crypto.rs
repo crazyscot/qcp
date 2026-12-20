@@ -44,11 +44,13 @@ pub struct SecurityError(#[from] pub(crate) SecurityErrorInternal);
 
 #[derive(thiserror::Error, Debug)]
 pub(crate) enum SecurityErrorInternal {
-    #[error("{1} TLS negotiated potentially weak key exchange group {0}. It should be upgraded.")]
+    /// This error should not be seen; the control channel should trap weak key exchanges before they reach this point.
+    /// This might indicate a logic error or Man-in-the-Middle attack.
+    #[error("{1} TLS negotiated potentially weak key exchange group {0}")]
     WeakKx(KXGroup, &'static str),
     #[error("Failed to obtain TLS handshake data")]
     HandshakeDataUnavailable,
-    #[error("{1} TLS signing key is potentially weak ({0}). It should be upgraded.")]
+    #[error("{1} TLS signing key is potentially weak ({0}; denied by config)")]
     PotentiallyWeakKey(KeyType, &'static str),
     #[error(transparent)]
     CertError(#[from] CertError),

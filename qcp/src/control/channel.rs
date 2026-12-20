@@ -458,7 +458,13 @@ impl<S: SendingStream + 'static, R: ReceivingStream + 'static> ControlChannelSer
         temp_mgr.apply_system_default();
         let temp_config = &temp_mgr.get::<Configuration>()?;
 
-        KeyType::security_check_for_remote(&message2.credentials, "client", temp_config)?;
+        if let Err(e) =
+            KeyType::security_check_for_remote(&message2.credentials, "client", temp_config)
+        {
+            self.send_error(ServerFailure::NegotiationFailed(e.to_string()))
+                .await?;
+            return Err(e.into());
+        }
 
         // PHASE 3B: Process client message
         debug!("using {:?}", message2.connection_type,);
