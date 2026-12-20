@@ -13,6 +13,7 @@ use tracing::error;
 use walkdir::WalkDir;
 
 #[derive(thiserror::Error, Debug)]
+#[allow(variant_size_differences, reason = "it's 56 bytes, that's not too bad")]
 pub(crate) enum Error {
     #[error(transparent)]
     StdIo(#[from] std::io::Error),

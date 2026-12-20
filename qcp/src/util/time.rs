@@ -19,8 +19,7 @@ impl SystemTimeExt for SystemTime {
         UNIX_EPOCH + Duration::from_secs(t)
     }
     fn to_unix(self) -> u64 {
-        self.duration_since(UNIX_EPOCH)
-            .map_or_else(|_| 0, |d| d.as_secs())
+        self.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
     }
 }
 
