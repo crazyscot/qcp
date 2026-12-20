@@ -101,3 +101,6 @@ ignored = [
   "x509-cert", # used by tests
   "quinn-proto", # temporary feature override
 ]
+ignored-paths = [
+  "qcp/src/doc/*",
+]
