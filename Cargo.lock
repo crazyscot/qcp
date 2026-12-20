@@ -640,9 +640,9 @@ checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
 
 [[package]]
 name = "engineering-repr"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c996013b90979bd6a3afd4bf8ab5463804fbdd1cf2b9d178017072b62594632"
+checksum = "448f4a56be9e1bf8bc7149c7958516550031540fecdcea60ee3d6682a6f3b1ce"
 dependencies = [
  "num-integer",
  "num-rational",
@@ -1075,9 +1075,9 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "littertray"
-version = "1.1.0"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46ff6922d3b19bac2c2e62e16627015ce0e4555342845fa04583be7c7c32eb87"
+checksum = "a9f1fe9bdd32ff3ce0a750a6e48192341f9d38f70a4f8d8cdd0d7a75c6dab309"
 dependencies = [
  "anyhow",
  "cfg-if",
