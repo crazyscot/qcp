@@ -43,25 +43,19 @@ The recommended fix for this is:
 - `cargo deny check` in case there are any open vulnerabilities in dependency crates
 - Confirm top-level docs have been updated for any changes since the last release.
 - Update SECURITY.md if this is a new major or minor release.
-- Update the News section in README.md if appropriate.
+- Update NEWS.md and the News section in README.md as appropriate.
 - Update the template `qcp.conf` if any options have been added.
 - Update man page & packaged HTML docs if required:
   - `./scripts/generate-cli-docs`
     - _N.B. This isn't automated in CI to save repeating work across multiple builds._
-  - Commit it
-- Create PR:
-  - _(Optional)_ `release-plz update` to preview updates to the changelog and version
-  - `release-plz release-pr --git-token $GITHUB_QCP_TOKEN`
-  - _if this token has expired, you'll need to generate a fresh one; walk back through the release-plz setup steps_
-- Review changelog, edit if necessary.
-  - Curveball: Commits that only touch workspace files are not included. If they need to be, either add them manually or edit the commit to touch something within `qcp/`.
-- _(Optional)_ `release-plz set-version qcp@<version>` to override the automatic version rules
-- Merge the PR (rebase strategy preferred)
-- Delete the PR branch
-- `git fetch && git merge --ff-only`
-- Finalise the release:
+- Create the release:
+  - `release-plz update` to get updates to the changelog and version
+  - _(Optional)_ `release-plz set-version qcp@<version>` to override the automatic version rules
+  - Review changelog, edit if necessary.
+    - Curveball: Commits that only touch workspace files are not included. If they need to be, either add them manually or edit the commit to touch something within `qcp/`.
+  - Commit with message `chore(release): x.y.z`
   - `release-plz release --git-token $GITHUB_QCP_TOKEN`
-  - Check the new Github release page; update notes as necessary. Publication of the github release triggers the artifact builds.
+    - _if this token has expired, you'll need to generate a fresh one; walk back through the release-plz setup steps_
 - Merge `dev` into `main`, or whatever suits the current branching strategy
   - main is set to require linear history and is a protected branch. **Do not rebase-merge!**
     - Create a PR for dev into main in the usual way.

@@ -5,6 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0](https://github.com/crazyscot/qcp/compare/v0.9.2...v0.10.0)
+
+### 🛡️ Security
+
+- Treat all non-quantum-resistant TLS keys as potentially weak, in line with openssh - ([4e9c4d7](https://github.com/crazyscot/qcp/commit/4e9c4d7799b0d76ab9388ba818a42b28d521c2a4))
+- Restrict supported signature algorithms when verifying remote TLS certs - ([bb847e2](https://github.com/crazyscot/qcp/commit/bb847e204ed21c2d21497f3e3a8e0a2de3d1011e))
+- Filter TLS KX groups to prevent Harvest Now Decrypt Later attacks - ([7f767e9](https://github.com/crazyscot/qcp/commit/7f767e9802daedf74f7da3069bff882718b3b777))
+- Check the negotiated TLS key exchange group, warn if insecure - ([b09631f](https://github.com/crazyscot/qcp/commit/b09631fe44c33e9f92dee959c893f5e7400e04a3))
+- Use ML-DSA-65 for TLS signing keys - ([758efe5](https://github.com/crazyscot/qcp/commit/758efe58aa6da4f70fadc0768fc29e81ab5240b0))
+- Warn when the remote TLS key is potentially weak (ECDSA P-256) - ([b48a231](https://github.com/crazyscot/qcp/commit/b48a231f45148399c1f8b9af71eb58e35dc829fe))
+- Switch crypto providers in support of quantum-resistant algorithms from the CNSA 2.0 suite - ([11a5c5f](https://github.com/crazyscot/qcp/commit/11a5c5f3f76c75724a41603e16ccc24ee3d79d1c))
+- Use ECDSA P-384 for local credentials (was P-256) - ([1425fb0](https://github.com/crazyscot/qcp/commit/1425fb04d2b470bbf8109a170c687ff0a47c1515))
+
+### ⛰️ Features
+
+- *(compat)* Defer generating the ephemeral TLS key until we know what the remote is capable of - ([2acf922](https://github.com/crazyscot/qcp/commit/2acf92255cba1658c1c4520374f1babbcd4a9e50))
+- Support FIPS 140-3 compliant crypto (via feature flag) - ([6a61a4e](https://github.com/crazyscot/qcp/commit/6a61a4e46323f459cf5fe57633531e9772545182))
+
+### 📚 Documentation
+
+- Better document cryptographic security state and trade-offs; update readme, news for upcoming 0.10 release - ([fae4bf2](https://github.com/crazyscot/qcp/commit/fae4bf204f48a9a4c7d5efb872976642a814ce87))
+
+### 🧪 Testing
+
+- Add a test seam for the client side of the control channel - ([0b1e5eb](https://github.com/crazyscot/qcp/commit/0b1e5eb38d3a6a9cd39233a60cc3b68df073313e))
+
+### ⚙️ Miscellaneous Tasks
+
+- *(test)* Refactor tests to avoid harness hang in certain failure cases - ([4eaa155](https://github.com/crazyscot/qcp/commit/4eaa155ed68e00ead4324fa6625797a30450c43c))
+- Deprecate AES256 config option - ([fc3ee10](https://github.com/crazyscot/qcp/commit/fc3ee10f4ea5eeeea1d33c235a68767774af6d20))
+- Improve error behaviour and messaging in potentially-weak crypto cases - ([006ec21](https://github.com/crazyscot/qcp/commit/006ec21e1662686d30610411df67eef56df191b8))
+- Hardwire the default settings requiring client auth & client cert - ([e139a2b](https://github.com/crazyscot/qcp/commit/e139a2bec16d641c3f1b5d62ed511e89ea128d8c))
+- Rework some of the client function tree to use thiserror - ([aab1a4f](https://github.com/crazyscot/qcp/commit/aab1a4ff41cefc06f89b6c09ed4fd8196a53ca33))
+- Add debug output showing the type of the generated local signing key - ([6e6408d](https://github.com/crazyscot/qcp/commit/6e6408dfe8120081f93c23cf3a754e5e811a6c93))
+- Start debug output in client mode earlier - ([70ee20f](https://github.com/crazyscot/qcp/commit/70ee20fb640c25ea8f1d2822ba8cb20c66615180))
+- Unpin uuid, MSRV is now 1.89 - ([a94ca7a](https://github.com/crazyscot/qcp/commit/a94ca7af6240c3fcc6a2d388dcf476e5e14ced92))
+
+### 🚜 Refactor
+
+- Merge crypto helpers into one module - ([5af23ff](https://github.com/crazyscot/qcp/commit/5af23fff13025a508c4f2d70b857a6a504c6811f))
+- Introduce the SecurityExt trait - ([ffcfaa5](https://github.com/crazyscot/qcp/commit/ffcfaa57741902d3cbb8b48474c6252c7fbe5f2e))
+- Move EcCurve and KeyType into a separate module, use an enum for MLDSA lattice params - ([fd49bfe](https://github.com/crazyscot/qcp/commit/fd49bfedf6f43067fc574d5b22a1fcd353054e23))
+
+
 ## [0.9.2](https://github.com/crazyscot/qcp/compare/v0.9.1...v0.9.2)
 
 ### 🛡️ Security

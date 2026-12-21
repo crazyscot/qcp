@@ -6,8 +6,8 @@ This project is currently in an experimental phase, signified by major version n
 
 | Versions | Supported                 |
 | :------: | ------------------------- |
-|  0.9.x   | :white_check_mark: Active |
-|  < 0.9   | :x: No longer maintained  |
+|  0.10.x  | :white_check_mark: Active |
+|  < 0.10  | :x: No longer maintained  |
 
 ## Reporting a Vulnerability
 
