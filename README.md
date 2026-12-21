@@ -17,8 +17,8 @@ high-performance remote file copy utility for long-distance internet connections
 - Users of versions prior to 0.10 are recommended to update to take advantage of quantum-resistant cryptographic algorithms.
 - Users of versions 0.8.0 through 0.9.1 are recommended to update to 0.9.2 or later. See [GHSA-4fm8-w3px-6v45](https://github.com/crazyscot/qcp/security/advisories/GHSA-4fm8-w3px-6v45) for details.
 
-Older news has been moved to [NEWS](NEWS.md).
-For a full list of changes, see the [changelog](CHANGELOG.md).
+Older news has been moved to [NEWS](https://github.com/crazyscot/qcp/blob/dev/NEWS.md).
+For a full list of changes, see the [changelog].
 
 ### Compatibility
 
@@ -210,7 +210,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 **We also consider a change to be a breaking if a user might have to change something they do,** even if the API remains compatible.
 
 In its initial experimental phase, the major number will be kept at 0.
-Breaking changes will be noted in the [changelog](CHANGELOG.md) and will trigger a minor version bump.
+Breaking changes will be noted in the [changelog] and will trigger a minor version bump.
 
 Since 0.3 the protocol has been designed to be forwards and backwards compatible. In other words any two versions should be able to interoperate, provided they both support the required features.
 
@@ -268,3 +268,4 @@ See also the [issues list].
 [Github sponsorship]: https://github.com/sponsors/crazyscot?frequency=recurring&sponsor=crazyscot
 [BARE]: https://www.ietf.org/archive/id/draft-devault-bare-11.html
 [CONTRIBUTING.md]: https://github.com/crazyscot/qcp/blob/HEAD/CONTRIBUTING.md
+[changelog]: https://github.com/crazyscot/qcp/blob/dev/CHANGELOG.md
