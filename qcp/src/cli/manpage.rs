@@ -32,6 +32,16 @@ mod test {
 
 "#;
 
+    fn output_dir() -> Result<PathBuf> {
+        Ok(PathBuf::from(
+            std::env::var_os("QCP_MANPAGE_OUT_DIR")
+                .or_else(|| Some(std::env::temp_dir().into()))
+                .ok_or(anyhow!(
+                    "QCP_MANPAGE_OUT_DIR is not set, and could not create a temp_dir"
+                ))?,
+        ))
+    }
+
     #[test]
     fn manpages() -> Result<()> {
         man1()?;
@@ -39,12 +49,7 @@ mod test {
     }
 
     fn man1() -> Result<()> {
-        let output = PathBuf::from(
-            std::env::var_os("QCP_MANPAGE_OUT_DIR")
-                .or_else(|| std::env::var_os("OUT_DIR"))
-                .ok_or(anyhow!("Neither QCP_MANPAGE_OUT_DIR nor OUT_DIR is set"))?,
-        )
-        .join("qcp.1");
+        let output = output_dir()?.join("qcp.1");
 
         let cmd = CliArgs::command();
         let man = clap_mangen::Man::new(cmd.clone());
@@ -168,12 +173,7 @@ mod test {
 
     #[allow(clippy::too_many_lines)]
     fn man5() -> Result<()> {
-        let output = PathBuf::from(
-            std::env::var_os("QCP_MANPAGE_OUT_DIR")
-                .or_else(|| std::env::var_os("OUT_DIR"))
-                .ok_or(anyhow!("Neither QCP_MANPAGE_OUT_DIR nor OUT_DIR is set"))?,
-        )
-        .join("qcp_config.5");
+        let output = output_dir()?.join("qcp_config.5");
 
         let mut page = Vec::<u8>::new();
         page.extend_from_slice(ROFF_AUTOGEN_BANNER.as_bytes());
@@ -488,12 +488,7 @@ Ross Younger
 
     #[test]
     fn markdown() -> Result<()> {
-        let output = PathBuf::from(
-            std::env::var_os("QCP_MANPAGE_OUT_DIR")
-                .or_else(|| std::env::var_os("OUT_DIR"))
-                .ok_or(anyhow!("Neither QCP_MANPAGE_OUT_DIR nor OUT_DIR is set"))?,
-        )
-        .join("qcp.md");
+        let output = output_dir()?.join("qcp.md");
 
         let md = clap_markdown::help_markdown::<CliArgs>();
         std::fs::write(&output, md)?;
