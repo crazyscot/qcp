@@ -26,27 +26,28 @@ jobs:
         include:
           - target: x86_64-unknown-linux-musl
             display: linux-x86_64-musl
-            host: ubuntu-24.04
+            host: ubuntu-26.04
             coverage: true
             cache: true
 
           # Not currently tested (too similar to x86_64)
           #- target: aarch64-unknown-linux-musl
-          #  host: ubuntu-24.04-arm
+          #  host: ubuntu-26.04-arm
           #  update_rust: true
 
           # Not currently tested (too similar to aarch64)
+          # This is not testable on macos-26 without Rosetta 2.
           #- target: x86_64-apple-darwin
-          #  host: macos-15
+          #  host: macos-15-intel
 
           - target: aarch64-apple-darwin
-            display: macos-aarch64
-            host: macos-15
+            display: macos-26-aarch64
+            host: macos-26
             cache: true
 
           # freebsd cross-builds as of 31 Mar 2025 but is untested.
           #- target: x86_64-unknown-freebsd
-          #  host: ubuntu-24.04
+          #  host: ubuntu-26.04
 
           # netbsd rust support is tier 2; as of 31 Mar 2025 the crossbuild fails to link (cannot find -lexecinfo).
 
@@ -55,12 +56,12 @@ jobs:
           #- target: x86_64-pc-windows-msvc
           #  host: windows-2025
           #- target: x86_64-pc-windows-gnullvm
-          #  host: ubuntu-24.04
-          - target: x86_64-pc-windows-gnu
-            display: windows-mingw
-            host: ubuntu-24.04
-            cache: true
-            cache-tag: mingw
+          #  host: ubuntu-26.04
+          #- target: x86_64-pc-windows-gnu
+          #  display: windows-mingw
+          #  host: ubuntu-26.04
+          #  cache: true
+          #  cache-tag: mingw
 
     runs-on: ${{ matrix.host }}
     steps:
@@ -94,7 +95,7 @@ jobs:
         # this action is used in multiple places
         with:
           # As we run tests for mingw on linux, the standard cache key arrangement (name/platform) doesn't suit.
-          key: ${{ matrix.cache-tag }}
+          # key: ${{ matrix.cache-tag }}
           cache-on-failure: true
           cache-targets: true
           save-if: ${{ github.ref == 'refs/heads/dev' }}
@@ -127,3 +128,46 @@ jobs:
           #verbose: true # not needed
           name: lcov
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  test-mingw:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # 6.0.1
+        with:
+          persist-credentials: false
+      - name: Configure apt for resilience
+        uses: crazyscot/gh-actions/apt-resilience@main
+
+      - uses: dtolnay/rust-toolchain@f7ccc83f9ed1e5b9c81d8a67d7ad1a747e22a561
+        with:
+          targets: x86_64-pc-windows-gnu
+          toolchain: stable
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          # Optional: specify a release (e.g., '0.14.1'), 'latest', or 'master'.
+          # If omitted, it auto-detects from build.zig.zon or installs the latest stable release.
+          version: 0.17.1
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: install wine
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends wine
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        # this action is used in multiple places
+        with:
+          # As we run tests for mingw on linux, the standard cache key arrangement (name/platform) doesn't suit.
+          key: windows-mingw
+          cache-on-failure: true
+          cache-targets: true
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
+
+      - run: cargo-zigbuild test --target x86_64-pc-windows-gnu
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: wine

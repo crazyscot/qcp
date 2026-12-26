@@ -33,15 +33,18 @@ jobs:
             '[
               {"target":"x86_64-unknown-linux-musl","host":"ubuntu-26.04","archive_fragment":"linux-x86_64-musl"},
               {"target":"aarch64-unknown-linux-musl","host":"ubuntu-26.04-arm","archive_fragment":"linux-aarch64-musl","update_rust":true},
-              {"target":"x86_64-apple-darwin","host":"macos-15","archive_fragment":"osx-x86_64"},
-              {"target":"aarch64-apple-darwin","host":"macos-15","archive_fragment":"osx-aarch64"},
-              {"target":"x86_64-pc-windows-gnu","host":"ubuntu-26.04","archive_fragment":"windows-x86_64-mingw"}
+              {"target":"x86_64-apple-darwin","host":"ubuntu-26.04","archive_fragment":"osx-x86_64","zig":true},
+              {"target":"aarch64-apple-darwin","host":"ubuntu-26.04","archive_fragment":"osx-aarch64","zig":true},
+              {"target":"x86_64-pc-windows-gnu","host":"ubuntu-26.04","archive_fragment":"windows-x86_64-mingw","zig":true}
             ]' ||
             '[
               {"target":"x86_64-unknown-linux-musl","host":"ubuntu-26.04","archive_fragment":"linux-x86_64-musl"},
-              {"target":"aarch64-apple-darwin","host":"macos-15","archive_fragment":"osx-aarch64"},
-              {"target":"x86_64-pc-windows-gnu","host":"ubuntu-26.04","archive_fragment":"windows-x86_64-mingw"}
+              {"target":"aarch64-apple-darwin","host":"ubuntu-26.04","archive_fragment":"osx-aarch64","zig":true},
+              {"target":"x86_64-pc-windows-gnu","host":"ubuntu-26.04","archive_fragment":"windows-x86_64-mingw","zig":true}
             ]') }}
+
+        # x86_64-apple-darwin was demoted to Tier 2 in August 2025 (Rust 1.90)
+        # We do not set MACOSX_DEPLOYMENT_TARGET so its default obtains (at the time of writing: 10.12 for x86_64, 11.0 for aarch64)
 
         # freebsd cross-builds as of 31 Mar 2025 but is untested.
         #- target: x86_64-unknown-freebsd
@@ -72,14 +75,18 @@ jobs:
       - name: Configure apt for resilience
         uses: crazyscot/gh-actions/apt-resilience@main
 
-      - uses: taiki-e/setup-cross-toolchain-action@12b7ad4acfa95a1476779d6c06699b96ec1691f8 # v1.42.0
+      - name: Install Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
-          target: ${{ matrix.target }}
+          # Optional: specify a release (e.g., '0.14.1'), 'latest', or 'master'.
+          # If omitted, it auto-detects from build.zig.zon or installs the latest stable release.
+          version: 0.17.1
+
       - name: Additional rust tools for packaging
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         # this action is used in multiple places
         with:
-          tool: cargo-cyclonedx@0.5.9${{ env.Q_BUILD_DEB == '1' && ',cargo-deb@3.7.0' || ''}}
+          tool: cargo-cyclonedx@0.5.9,cargo-zigbuild${{ env.Q_BUILD_DEB == '1' && ',cargo-deb@3.7.0' || ''}}
           checksum: true
 
       - name: Update Rust
@@ -128,8 +135,17 @@ jobs:
           leading-dir: true
           locked: true
           archive: $bin-${{ matrix.archive_fragment }}
+          build-tool: cargo-zigbuild
           tar: ${{ env.Q_PACKAGE_TAR }}
           zip: ${{ env.Q_PACKAGE_ZIP }}
+        env:
+          # Setting AWS_LC_SYS_NO_JITTER_ENTROPY at build time disables the CPU jitter RNG,
+          # which we can't use with zigbuild as it pulls in C compilations not present on a
+          # zigbuild on OSX / mingw. On a standard desktop OS, the runtime OS RNG is already
+          # cryptographically secure, so this has no practical effect on security,
+          AWS_LC_SYS_NO_JITTER_ENTROPY: ${{ matrix.zig && '1' || '' }}
+          # mimalloc uses __DATE__ and __TIME__ which cause a compiler warning
+          CFLAGS: "-Wno-error=date-time"
       - name: Upload binary package to CI result
         if: ${{ success() || failure() }}
         # always try to do this if packaging, it allows the package to be checked
