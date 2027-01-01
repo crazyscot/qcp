@@ -18,7 +18,7 @@ impl LocalConfigSource {
     }
 
     pub(crate) fn add(&mut self, key: &str, val: Value) {
-        let _ = self.data.insert(key.into(), val);
+        let _ = self.data.insert(key, val);
     }
 
     pub(crate) fn borrow(&mut self) -> &mut Dict {

@@ -53,19 +53,20 @@ impl std::fmt::Display for ConfigFileError {
         let e = self;
         Self::fmt_kind(&e.kind, f)?;
 
-        if let (Some(profile), Some(md)) = (&e.profile, &e.metadata)
-            && !e.path.is_empty()
-        {
-            let key = md.interpolate(profile, &e.path);
-            write!(f, " for {key}")?;
-        }
-
-        if let Some(md) = &e.metadata {
-            if let Some(source) = &md.source {
+        for o in e.origins() {
+            if let Some(profile) = &o.profile
+                && !e.path.is_empty()
+            {
+                let key = o.metadata.interpolate(profile, &e.path);
+                write!(f, " for {key}")?;
+            }
+            if let Some(source) = &o.metadata.source {
                 write!(f, " at {source}")?;
             } else {
-                write!(f, " in {}", md.name)?;
+                write!(f, " in {}", o.metadata.name)?;
             }
+            // TODO: What if > 1 origin? Currently we just iterate and append info for each.
+            // If we can contrive such a case, need more logic here to render it properly.
         }
         Ok(())
     }

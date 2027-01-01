@@ -208,17 +208,9 @@ impl Manager {
         }
         // else continue on, the extraction raises an error
 
-        self.data.extract_inner_lossy::<T>(field).map_err(|mut e| {
-            if e.metadata.is_none() {
-                e.metadata = self.data.find_metadata(field).cloned();
-                // metadata gives us the error location
-            }
-            if e.profile.is_none() {
-                e.profile = Some(self.data.profile().clone());
-                // profile gives us the host key that was selected (if any; or Default if not)
-            }
-            ConfigFileError::from(e)
-        })
+        self.data
+            .extract_inner_lossy::<T>(field)
+            .map_err(ConfigFileError::from)
     }
 
     /// Syntactic sugar for extracting a field of type [`ColourMode`].

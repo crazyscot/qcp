@@ -130,7 +130,7 @@ define_derive_deftly! {
                     let value =
                         ${if fmeta(serialize_with) {
                             // If there is a special serializer, use that
-                            ${fmeta(serialize_with) as token_stream}(inner)?.into()
+                            ${fmeta(serialize_with) as token_stream}(inner)?
                         } else {
                             // Else, standard serialization.
                             Value::serialize(inner)?

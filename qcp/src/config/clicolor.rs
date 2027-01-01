@@ -36,7 +36,7 @@ impl Provider for Env {
             None
         };
         if let Some(v) = value {
-            let _ = dict.insert("color".into(), v.into());
+            let _ = dict.insert("color", v);
         }
         Ok(figment::Profile::Default.collect(dict))
     }

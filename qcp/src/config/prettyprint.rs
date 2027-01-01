@@ -161,7 +161,7 @@ impl Display for DisplayAdapter<'_> {
 mod test {
     use figment::{
         Metadata,
-        value::{Empty, Map, Num, Tag, Value},
+        value::{Dict, Empty, Num, Tag, Value},
     };
     use pretty_assertions::assert_eq;
 
@@ -244,6 +244,6 @@ mod test {
     #[should_panic(expected = "dicts are not currently supported")]
     fn config_types_panic() {
         // This should panic, as we don't support dicts yet.
-        let _ = PrettyConfig::render_value(&Value::Dict(Tag::Default, Map::new()));
+        let _ = PrettyConfig::render_value(&Value::Dict(Tag::Default, Dict::new()));
     }
 }

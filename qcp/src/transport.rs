@@ -4,6 +4,7 @@
 use std::{fmt::Debug, sync::Arc, time::Duration};
 
 use anyhow::Result;
+use figment::value::dict::Entry;
 use human_repr::HumanCount as _;
 use num_traits::ToPrimitive as _;
 use quinn::{
@@ -383,9 +384,7 @@ pub fn combine_bandwidth_configurations(
     manager.get::<Configuration>()?.validate()
 }
 
-fn make_entry_human_friendly(
-    entry: std::collections::btree_map::Entry<'_, String, figment::value::Value>,
-) {
+fn make_entry_human_friendly(entry: Entry<'_>) {
     use engineering_repr::EngineeringRepr as _;
     use figment::value::Value;
 
@@ -399,8 +398,8 @@ fn make_entry_human_friendly(
 }
 
 fn make_dict_human_friendly(dict: &mut figment::value::Dict) {
-    make_entry_human_friendly(dict.entry("rx".into()));
-    make_entry_human_friendly(dict.entry("tx".into()));
+    make_entry_human_friendly(dict.entry("rx"));
+    make_entry_human_friendly(dict.entry("tx"));
 }
 
 #[cfg(test)]

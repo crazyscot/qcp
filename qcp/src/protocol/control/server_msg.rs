@@ -137,7 +137,7 @@ impl Provider for ServerMessageV1 {
     fn data(&self) -> Result<figment::value::Map<figment::Profile, Dict>, figment::Error> {
         let mut dict = Dict::new();
         let mut insert = |key: &str, val: figment::value::Value| {
-            let _ = dict.insert(key.into(), val);
+            let _ = dict.insert(key, val);
         };
         // This is written from the consumer's (client's) point of view, i.e. bandwidth_to_server is client's tx.
         insert("tx", self.bandwidth_to_server.0.into());
@@ -324,7 +324,7 @@ impl Provider for ServerMessageV2 {
     fn data(&self) -> Result<figment::value::Map<figment::Profile, Dict>, figment::Error> {
         let mut dict = Dict::new();
         let mut insert = |key: &str, val: figment::value::Value| {
-            let _ = dict.insert(key.into(), val);
+            let _ = dict.insert(key, val);
         };
         // This is written from the consumer's (client's) point of view, i.e. bandwidth_to_server is client's tx.
         insert("tx", self.bandwidth_to_server.0.into());
