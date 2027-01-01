@@ -13,7 +13,7 @@ use crate::protocol::session::{Command, MetadataAttr, Response, SetMetadataArgs,
 use crate::session::handler::SessionCommandInner;
 use crate::session::{RequestResult, error_and_return, handler::CommandHandler};
 // Extension trait for std::fs::Metadata
-use crate::util::FsMetadataExt as _;
+use crate::util::MetadataExt as _;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;

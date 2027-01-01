@@ -2,7 +2,7 @@
 // (c) 2025 Ross Younger
 
 use crate::protocol::session::prelude::*;
-use crate::util::FsMetadataExt as _;
+use crate::util::MetadataExt as _;
 use std::fs::Metadata as FsMetadata;
 use tracing::debug;
 

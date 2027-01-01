@@ -5,7 +5,7 @@
     reason = "false positives from derive_more::Constructor (clippy bug?)"
 )]
 
-use crate::{protocol::session::prelude::*, util::FsMetadataExt};
+use crate::{protocol::session::prelude::*, util::MetadataExt};
 use std::fmt::Display;
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone, thiserror::Error)]
