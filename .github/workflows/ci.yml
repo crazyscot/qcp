@@ -2,7 +2,10 @@ name: CI
 
 on:
   push:
-  pull_request: # duplicated by 'push', but needed for external PRs; concurrency config prevents duplicate runs
+    branches:
+      - dev
+      - main
+  pull_request:
   workflow_dispatch:
 
 concurrency:
