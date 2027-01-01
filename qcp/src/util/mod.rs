@@ -19,7 +19,7 @@ pub(crate) use crypto::SecurityError;
 mod file_ext;
 pub(crate) use file_ext::FileExt;
 mod metadata_ext;
-pub(crate) use metadata_ext::FsMetadataExt;
+pub(crate) use metadata_ext::MetadataExt;
 
 pub(crate) mod dirwalk;
 

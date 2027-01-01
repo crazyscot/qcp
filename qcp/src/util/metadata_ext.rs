@@ -1,44 +1,13 @@
-//! Extension trait for std::fs::Metadata
+//! Extension traits for filesystem metadata
 // (c) 2025 Ross Younger
 
 use crate::protocol::{TaggedData, control::Compatibility, session::MetadataAttr};
 
-/// Extension trait for `std::fs::Metadata`
-pub(crate) trait FsMetadataExt: std::marker::Sized {
+/// Extension trait for filesystem metadata
+pub(crate) trait MetadataExt: std::marker::Sized {
     /// Extract the Unix mode bits, or a facsimile
     fn mode(&self) -> u32;
     /// Convert filesystem metadata to QCP protocol metadata
-    fn to_tagged_data(&self, times: bool) -> Vec<TaggedData<MetadataAttr>>;
-
-    /// Convert filesystem metadata to QCP protocol metadata for a directory
-    fn tagged_data_for_dir(&self, compat: Compatibility) -> Vec<TaggedData<MetadataAttr>>;
-}
-
-impl FsMetadataExt for std::fs::Metadata {
-    #[cfg(unix)]
-    fn mode(&self) -> u32 {
-        use std::os::unix::fs::PermissionsExt as _;
-        self.permissions().mode() & 0o777
-    }
-    #[cfg(windows)]
-    fn mode(&self) -> u32 {
-        // Map readonly -> 444, readwrite -> 666.
-        // World writable, you say? Well:
-        //
-        // 1. When copying to a Unix host without `-p`, we apply the user's umask at file creation time.
-        // 2. When copying with `-p`, they are explicitly instructing us to make the file world-writable,
-        //    as that is how it is on the Windows host. Indeed, this is what you get when you scp a file
-        //    from Windows to a Unix host.
-        //
-        // Windows has no concept of execute permission, so do not send that bit.
-        // (TODO, some day: Do something sensible with Windows ACLs.)
-        if self.permissions().readonly() {
-            0o444
-        } else {
-            0o666
-        }
-    }
-
     fn to_tagged_data(&self, preserve: bool) -> Vec<TaggedData<MetadataAttr>> {
         static_assertions::assert_cfg!(any(unix, windows), "This OS is not currently supported");
 
@@ -78,8 +47,78 @@ impl FsMetadataExt for std::fs::Metadata {
         vec
     }
 
+    /// Convert filesystem metadata to QCP protocol metadata for a directory
     fn tagged_data_for_dir(&self, _compat: Compatibility) -> Vec<TaggedData<MetadataAttr>> {
         static_assertions::assert_cfg!(any(unix, windows), "This OS is not currently supported");
         self.to_tagged_data(false)
+    }
+
+    /// Access time
+    fn accessed(&self) -> std::io::Result<std::time::SystemTime>;
+    /// Modification time
+    fn modified(&self) -> std::io::Result<std::time::SystemTime>;
+}
+
+impl MetadataExt for walkdir::Metadata {
+    #[cfg(unix)]
+    fn mode(&self) -> u32 {
+        walkdir::os::unix::MetadataExt::mode(self) & 0o777
+    }
+    #[cfg(windows)]
+    fn mode(&self) -> u32 {
+        // Map readonly -> 444, readwrite -> 666.
+        // World writable, you say? Well:
+        //
+        // 1. When copying to a Unix host without `-p`, we apply the user's umask at file creation time.
+        // 2. When copying with `-p`, they are explicitly instructing us to make the file world-writable,
+        //    as that is how it is on the Windows host. Indeed, this is what you get when you scp a file
+        //    from Windows to a Unix host.
+        //
+        // Windows has no concept of execute permission, so do not send that bit.
+        // (TODO, some day: Do something sensible with Windows ACLs.)
+        if self.permissions().readonly() {
+            0o444
+        } else {
+            0o666
+        }
+    }
+
+    fn accessed(&self) -> std::io::Result<std::time::SystemTime> {
+        walkdir::Metadata::accessed(self)
+    }
+    fn modified(&self) -> std::io::Result<std::time::SystemTime> {
+        walkdir::Metadata::modified(self)
+    }
+}
+
+impl MetadataExt for std::fs::Metadata {
+    #[cfg(unix)]
+    fn mode(&self) -> u32 {
+        use std::os::unix::fs::PermissionsExt as _;
+        self.permissions().mode() & 0o777
+    }
+    #[cfg(windows)]
+    fn mode(&self) -> u32 {
+        // Map readonly -> 444, readwrite -> 666.
+        // World writable, you say? Well:
+        //
+        // 1. When copying to a Unix host without `-p`, we apply the user's umask at file creation time.
+        // 2. When copying with `-p`, they are explicitly instructing us to make the file world-writable,
+        //    as that is how it is on the Windows host. Indeed, this is what you get when you scp a file
+        //    from Windows to a Unix host.
+        //
+        // Windows has no concept of execute permission, so do not send that bit.
+        // (TODO, some day: Do something sensible with Windows ACLs.)
+        if self.permissions().readonly() {
+            0o444
+        } else {
+            0o666
+        }
+    }
+    fn accessed(&self) -> std::io::Result<std::time::SystemTime> {
+        std::fs::Metadata::accessed(self)
+    }
+    fn modified(&self) -> std::io::Result<std::time::SystemTime> {
+        std::fs::Metadata::modified(self)
     }
 }

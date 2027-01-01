@@ -131,7 +131,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b3c16d80246a076246d8b525d9f404543e90fe0818636cd89c249c2a4bee3bb1"
 dependencies = [
  "regex",
- "walkdir",
+ "walkdir 2.5.1",
 ]
 
 [[package]]
@@ -1577,7 +1577,7 @@ dependencies = [
  "tokio-test",
  "tracing",
  "tracing-subscriber",
- "walkdir",
+ "walkdir 3.1.1",
  "wildmatch",
  "x509-cert",
  "x509-parser",
@@ -2616,6 +2616,18 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "walkdir"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d99cfc326f8bdfc7d9b8db9c2f02873a493eb56853f75a568893b4a9eaa843c2"
+dependencies = [
+ "cc",
+ "libc",
+ "same-file",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
