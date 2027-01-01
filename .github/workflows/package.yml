@@ -110,7 +110,7 @@ jobs:
       - run: cargo cyclonedx --target ${{ matrix.target }} --verbose
 
       - name: Build binary package
-        uses: taiki-e/upload-rust-binary-action@3962470d6e7f1993108411bc3f75a135ec67fc8c # v1.27.0
+        uses: taiki-e/upload-rust-binary-action@9c415d4c67bf4e6c1b9887d871740f1a1414200d # v1.31.0
         id: build-binary
         with:
           bin: qcp
