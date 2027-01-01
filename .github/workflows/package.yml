@@ -149,7 +149,7 @@ jobs:
       - name: Upload binary package to CI result
         if: ${{ success() || failure() }}
         # always try to do this if packaging, it allows the package to be checked
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ format('qcp-binary-{0}', matrix.archive_fragment) }}
           path: ${{ steps.build-binary.outputs.archive }}.${{ env.Q_PACKAGE_ZIP == 'all' && 'zip' || 'tar.gz' }}
@@ -163,7 +163,7 @@ jobs:
       # this script sets the output `deb`
       - name: Upload deb artifact to CI result
         if: env.Q_BUILD_DEB == '1'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ format('qcp-deb-{0}', matrix.archive_fragment) }}
           path: ${{ steps.deb.outputs.deb }}
